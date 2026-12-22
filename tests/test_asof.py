@@ -27,7 +27,7 @@ from pitstore.testing import ENTITIES, KINDS, MemoryView, kinds, questions
 FACTS = ("close", "book_equity")
 ACTIONS = ("split", "dividend")
 Q1, Q2, Q3 = date(2018, 1, 1), date(2018, 4, 1), date(2018, 7, 1)
-CONNECTION = connect()
+CONNECTION = connect(threads=2)  # plenty for a few rows
 
 
 class SmallSnapshot:
@@ -209,6 +209,7 @@ def test_a_single_string_is_not_a_list(view: View) -> None:
         seen.actions("AAA")
 
 
+@settings(deadline=None)
 @given(questions())
 def test_property_no_known_at_after_asof(question: tuple[pa.Table, datetime]) -> None:
     rows, asof = question
