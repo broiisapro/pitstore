@@ -22,9 +22,10 @@ The third line prints `verified`, and the last one a [report](#quality-report).
 | `snapshot show` | Shows what a snapshot holds | A line with the totals, then the SHA-256, rows and path of every file |
 | `snapshot verify` | Reads every file and compares its SHA-256 | `verified`, or one line per problem |
 | `query` | Answers a [question](#questions) with what was known at a moment | The answer as CSV, unless `--out` names a file |
+| `repro` | Answers a [question in a file](#repeatable-runs) into a folder, the same way every time | Nothing |
 | `qa` | Checks every row of a snapshot | The [report](#quality-report) |
 
-Every command needs `--root`, the folder of the store. `ingest` makes the folder if it isn't there. `show` and `verify` take `--id` with a snapshot id or its first 8 or more characters, and use the newest snapshot without it. `query` and `qa` call the same option `--snapshot`.
+Every command needs `--root`, the folder of the store. `ingest` makes the folder if it isn't there. `show` and `verify` take `--id` with a snapshot id or its first 8 or more characters, and use the newest snapshot without it. `query`, `qa` and `repro` call the same option `--snapshot`, and `repro` always needs it.
 
 Ingesting the same rows again changes nothing and prints the first id.
 
@@ -48,6 +49,33 @@ There is one row per entity, sorted, and one column per field. What wasn't known
 - **Numbers are rounded to 10 significant digits,** printed or saved. Processors can differ in the last bits of a sum, and this way the files are the same everywhere. `PitStore` in Python doesn't round.
 - **The snapshot's full id goes to standard error.** Keep it with the answer to get the same one later.
 - **Files aren't hashed for each question.** Run `snapshot verify` if they may have been touched.
+
+## Repeatable runs
+
+```bash
+uv run pitstore repro --root ./store --snapshot 42404bc3 --query examples/momentum_query.yaml --out result
+```
+
+The same question about the same snapshot gives the same files, byte for byte, in any folder on any machine with the same version of pitstore. Rows that were ingested later don't change them. The folder holds:
+
+| File | What it is |
+|---|---|
+| `result.csv` | One row per moment and entity, sorted, rounded to 10 significant digits |
+| `query.yaml` | The question, always written the same way |
+| `snapshot.txt` | The full id of the snapshot |
+
+`repro` hashes every file of the snapshot first and stops if one was changed. It replaces its own files from an earlier run, and refuses a folder that holds anything else.
+
+The question is a YAML file, like [`examples/momentum_query.yaml`](../examples/momentum_query.yaml):
+
+| Key | Meaning |
+|---|---|
+| `universe` or `entities` | A universe's name, or a list of entities. Put `"ON"` and `"NO"` in quotes, or YAML reads them as true and false |
+| `fields` | A list of stored fields and features |
+| `asof` | A moment with a time zone, or a list of them |
+| `lookback` | Optional. Leaves out values older than this many days |
+
+Any other key is refused, so a typing mistake can't change the question silently. In Python the same is `pitstore.repro.run(root, snapshot, Query.load(path))`.
 
 ## Real data
 
