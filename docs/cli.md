@@ -14,6 +14,9 @@ The third line prints `verified`, and the last one a [report](#quality-report).
 | Command | What it does | What it prints |
 |---|---|---|
 | `ingest synthetic` | Adds [made-up market data](synthetic.md). `--seed`, `--entities` and `--years` are 7, 200 and 15 unless you say otherwise | The id of the ingest |
+| `ingest boc` | Adds the Bank of Canada's rates for US dollars. `--start`, `--end` | The id of the ingest |
+| `ingest sec` | Adds figures from company reports. `--tickers`, `--universe` | The id of the ingest |
+| `ingest tiingo` | Adds prices, splits and dividends. `--tickers`, `--universe`, `--start`, `--end`, `--cache` | The id of the ingest |
 | `build` | Makes a [snapshot](storage.md#snapshots) of everything ingested so far | Its id and nothing else |
 | `snapshot list` | Lists the snapshots in alphabetical order | One id per line, with `newest` after the last one built |
 | `snapshot show` | Shows what a snapshot holds | A line with the totals, then the SHA-256, rows and path of every file |
@@ -23,6 +26,21 @@ The third line prints `verified`, and the last one a [report](#quality-report).
 Every command needs `--root`, the folder of the store. `ingest` makes the folder if it isn't there. `show` and `verify` take `--id` with a snapshot id or its first 8 or more characters, and use the newest snapshot without it. `qa` calls the same option `--snapshot`.
 
 Ingesting the same rows again changes nothing and prints the first id.
+
+## Real data
+
+```bash
+cp .env.example .env   # then fill in SEC_USER_AGENT
+uv run pitstore ingest sec --tickers AAPL,MSFT,JNJ --root ./store
+uv run pitstore ingest boc --root ./store
+uv run pitstore build --root ./store
+```
+
+[Ingestion](ingestion.md) explains what each source gives, how sure its dates are and what the options mean. What a source left out goes to standard error.
+
+- **Settings:** `ingest sec` needs `SEC_USER_AGENT` and `ingest tiingo` needs `TIINGO_API_KEY`. They come from the environment, or from a file `.env` in the current folder. Only these two names are read from the file, a variable that is already set wins, and the values are never printed or stored.
+- **Without `--tickers`**, `sec` and `tiingo` read every company in the list, and those become members of `us_large`. See the warning below.
+- **`--tickers`, `--start` and `--end` are stored with the ingest.** `--universe` and `--cache` aren't, because they're paths of your machine. The list of companies itself is kept in `raw/`.
 
 ## Quality report
 
@@ -49,5 +67,5 @@ uv run pitstore snapshot verify --root ./store --id "$id"
 | Exit code | Meaning |
 |---|---|
 | 0 | Fine |
-| 1 | A check failed, or a file is damaged or can't be read |
-| 2 | Wrong usage: an unknown option, a value that isn't allowed, or a snapshot that isn't there |
+| 1 | A check failed, a file is damaged or can't be read, or a download didn't work |
+| 2 | Wrong usage: an unknown option, a value that isn't allowed, a missing setting, or a snapshot that isn't there |

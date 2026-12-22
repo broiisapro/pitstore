@@ -5,8 +5,12 @@ what a command prints. Exit codes: 0 is fine, 1 means a check failed or the stor
 read, 2 means the command was used wrongly.
 """
 
+import os
+from collections.abc import Iterator
+from pathlib import Path
 from typing import Annotated, Any
 
+import pyarrow as pa
 import typer
 from typer.core import TyperGroup
 
@@ -18,9 +22,25 @@ from pitstore.errors import (
     SnapshotNotFound,
     UnknownField,
 )
+from pitstore.ingest import InvalidOption, open_source
+from pitstore.ingest.sec import MissingUserAgent
+from pitstore.ingest.tiingo import MissingKey
+from pitstore.interfaces import Source
+from pitstore.model import SOURCE_SCHEMA
 from pitstore.storage import Store, open_storage
 
-_WRONG_USAGE = (AmbiguousSnapshot, NaiveTime, SnapshotNotFound, UnknownField)
+_WRONG_USAGE = (
+    AmbiguousSnapshot,
+    InvalidOption,
+    MissingKey,
+    MissingUserAgent,
+    NaiveTime,
+    SnapshotNotFound,
+    UnknownField,
+)
+_FROM_ENV_FILE = ("SEC_USER_AGENT", "TIINGO_API_KEY")
+_KEPT_SETTINGS = ("tickers", "start", "end")
+"""Options that go into the store. The others are paths of this machine."""
 
 
 class _Commands(TyperGroup):
@@ -78,6 +98,79 @@ def ingest_synthetic(
         raise typer.BadParameter(str(error)) from error
     settings = {"seed": str(seed), "entities": str(entities), "years": str(years)}
     typer.echo(storage.append("synthetic", rows, settings=settings))
+
+
+Tickers = Annotated[
+    str | None,
+    typer.Option(help="Such as AAPL,MSFT.  [default: every company in the list]"),
+]
+Universe = Annotated[
+    str | None,
+    typer.Option(help="A list of companies to use instead of configs/universe_us_large.yaml."),
+]
+Start = Annotated[str | None, typer.Option(help="The first day, such as 2024-03-04.")]
+End = Annotated[str | None, typer.Option(help="The last day, such as 2024-04-05.")]
+
+
+@ingest.command("sec")
+def ingest_sec(root: Root, tickers: Tickers = None, universe: Universe = None) -> None:
+    """Add figures from company reports. Needs SEC_USER_AGENT."""
+    _ingest(root, "sec", tickers=tickers, universe=universe)
+
+
+@ingest.command("boc")
+def ingest_boc(root: Root, start: Start = None, end: End = None) -> None:
+    """Add the Bank of Canada's rates for US dollars."""
+    _ingest(root, "boc", start=start, end=end)
+
+
+@ingest.command("tiingo")
+def ingest_tiingo(
+    root: Root,
+    tickers: Tickers = None,
+    universe: Universe = None,
+    start: Start = None,
+    end: End = None,
+    cache: Annotated[str | None, typer.Option(help="The folder for Tiingo's answers.")] = None,
+) -> None:
+    """Add prices, splits and dividends. Needs TIINGO_API_KEY."""
+    _ingest(root, "tiingo", tickers=tickers, universe=universe, start=start, end=end, cache=cache)
+
+
+def _ingest(root: str, name: str, **options: str | None) -> None:
+    storage = _open(root)
+    _read_env_file(Path(".env"))
+    given = {option: value for option, value in options.items() if value is not None}
+    source = open_source(name, **given)
+    rows = pa.Table.from_batches(source.fetch(), SOURCE_SCHEMA)
+    settings = {option: given[option] for option in _KEPT_SETTINGS if option in given}
+    ingest_id = storage.append(source.name, rows, source.raw(), settings)
+    for line in _left_out(source):
+        typer.echo(f"left out: {line}", err=True)
+    typer.echo(ingest_id)
+
+
+def _left_out(source: Source) -> Iterator[str]:
+    """What a source says it skipped. Not every source counts the same things."""
+    for reason, count in getattr(source, "skipped", {}).items():
+        yield f"{reason} ({count})"
+    if days := getattr(source, "days_without_rate", ()):
+        yield f"days without a rate ({len(days)})"
+
+
+def _read_env_file(path: Path) -> None:
+    """Take the settings of the sources from a `.env` file. Variables that are set win."""
+    if not path.is_file():
+        return
+    for line in path.read_text(encoding="utf-8-sig", errors="replace").splitlines():
+        name, _, value = line.strip().removeprefix("export ").partition("=")
+        name, value = name.strip(), value.strip()
+        if value[:1] in {"'", '"'}:
+            value = value[1:].partition(value[0])[0]
+        else:
+            value = value.partition(" #")[0].strip()
+        if name in _FROM_ENV_FILE and value:
+            os.environ.setdefault(name, value)
 
 
 @app.command()
