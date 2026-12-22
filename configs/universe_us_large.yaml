@@ -1,0 +1,123 @@
+# About 100 large US companies, for real prices and reports.
+#
+# Tickers, SEC numbers (CIK) and names are copied from
+# https://www.sec.gov/files/company_tickers.json, in that file's order. Companies based
+# outside the US are left out, and so are XOM and BLK: both got a new SEC number in a
+# reorganisation, and it has at most one annual report so far.
+#
+# An SEC number can be younger than the company. Reports filed under an older number
+# aren't found, so some histories start late.
+
+name: us_large
+made_on: 2026-12-22
+
+caveat: >-
+  This list was made on 22 December 2026 from companies that are large on that day, so it
+  has survivorship bias: companies that failed, shrank or were bought are missing. Don't
+  use it to judge whether a strategy would have worked.
+
+# Nobody had this list back then. Its companies count as members from this day on, so that
+# questions about the past have an answer at all. That is where the bias comes in.
+members_from: 2000-01-01
+
+companies:
+  - {ticker: AAPL, cik: "0000320193", name: "Apple Inc."}
+  - {ticker: GOOGL, cik: "0001652044", name: "Alphabet Inc."}
+  - {ticker: MSFT, cik: "0000789019", name: "MICROSOFT CORP"}
+  - {ticker: NVDA, cik: "0001045810", name: "NVIDIA CORP"}
+  - {ticker: AMZN, cik: "0001018724", name: "AMAZON COM INC"}
+  - {ticker: AVGO, cik: "0001730168", name: "Broadcom Inc."}
+  - {ticker: META, cik: "0001326801", name: "Meta Platforms, Inc."}
+  - {ticker: TSLA, cik: "0001318605", name: "Tesla, Inc."}
+  - {ticker: BRK-B, cik: "0001067983", name: "BERKSHIRE HATHAWAY INC"}
+  - {ticker: LLY, cik: "0000059478", name: "ELI LILLY & Co"}
+  - {ticker: WMT, cik: "0000104169", name: "Walmart Inc."}
+  - {ticker: MU, cik: "0000723125", name: "MICRON TECHNOLOGY INC"}
+  - {ticker: AMD, cik: "0000002488", name: "ADVANCED MICRO DEVICES INC"}
+  - {ticker: JPM, cik: "0000019617", name: "JPMORGAN CHASE & CO"}
+  - {ticker: V, cik: "0001403161", name: "VISA INC."}
+  - {ticker: JNJ, cik: "0000200406", name: "JOHNSON & JOHNSON"}
+  - {ticker: MA, cik: "0001141391", name: "Mastercard Inc"}
+  - {ticker: CSCO, cik: "0000858877", name: "CISCO SYSTEMS, INC."}
+  - {ticker: ABBV, cik: "0001551152", name: "AbbVie Inc."}
+  - {ticker: PLTR, cik: "0001321655", name: "Palantir Technologies Inc."}
+  - {ticker: COST, cik: "0000909832", name: "COSTCO WHOLESALE CORP /NEW"}
+  - {ticker: PG, cik: "0000080424", name: "PROCTER & GAMBLE Co"}
+  - {ticker: KO, cik: "0000021344", name: "COCA COLA CO"}
+  - {ticker: PANW, cik: "0001327567", name: "Palo Alto Networks Inc"}
+  - {ticker: CVX, cik: "0000093410", name: "CHEVRON CORP"}
+  - {ticker: ORCL, cik: "0001341439", name: "ORACLE CORP"}
+  - {ticker: GE, cik: "0000040545", name: "GENERAL ELECTRIC CO"}
+  - {ticker: MRK, cik: "0000310158", name: "Merck & Co., Inc."}
+  - {ticker: HD, cik: "0000354950", name: "HOME DEPOT, INC."}
+  - {ticker: BAC, cik: "0000070858", name: "BANK OF AMERICA CORP /DE/"}
+  - {ticker: UNH, cik: "0000731766", name: "UNITEDHEALTH GROUP INC"}
+  - {ticker: INTC, cik: "0000050863", name: "INTEL CORP"}
+  - {ticker: ANET, cik: "0001596532", name: "Arista Networks, Inc."}
+  - {ticker: PM, cik: "0001413329", name: "Philip Morris International Inc."}
+  - {ticker: TXN, cik: "0000097476", name: "TEXAS INSTRUMENTS INC"}
+  - {ticker: RTX, cik: "0000101829", name: "RTX Corp"}
+  - {ticker: MS, cik: "0000895421", name: "MORGAN STANLEY"}
+  - {ticker: CRWD, cik: "0001535527", name: "CrowdStrike Holdings, Inc."}
+  - {ticker: TMO, cik: "0000097745", name: "THERMO FISHER SCIENTIFIC INC."}
+  - {ticker: IBM, cik: "0000051143", name: "INTERNATIONAL BUSINESS MACHINES CORP"}
+  - {ticker: CAT, cik: "0000018230", name: "CATERPILLAR INC"}
+  - {ticker: AMGN, cik: "0000318154", name: "AMGEN INC"}
+  - {ticker: AMAT, cik: "0000006951", name: "APPLIED MATERIALS INC /DE"}
+  - {ticker: NFLX, cik: "0001065280", name: "NETFLIX INC"}
+  - {ticker: LRCX, cik: "0000707549", name: "LAM RESEARCH CORP"}
+  - {ticker: GS, cik: "0000886982", name: "GOLDMAN SACHS GROUP INC"}
+  - {ticker: WFC, cik: "0000072971", name: "WELLS FARGO & COMPANY/MN"}
+  - {ticker: DELL, cik: "0001571996", name: "Dell Technologies Inc."}
+  - {ticker: DIS, cik: "0001744489", name: "Walt Disney Co"}
+  - {ticker: GEV, cik: "0001996810", name: "GE Vernova Inc."}
+  - {ticker: VZ, cik: "0000732712", name: "VERIZON COMMUNICATIONS INC"}
+  - {ticker: AXP, cik: "0000004962", name: "AMERICAN EXPRESS CO"}
+  - {ticker: MCD, cik: "0000063908", name: "MCDONALDS CORP"}
+  - {ticker: KLAC, cik: "0000319201", name: "KLA CORP"}
+  - {ticker: APH, cik: "0000820313", name: "AMPHENOL CORP /DE/"}
+  - {ticker: GILD, cik: "0000882095", name: "GILEAD SCIENCES, INC."}
+  - {ticker: PEP, cik: "0000077476", name: "PEPSICO INC"}
+  - {ticker: WELL, cik: "0000766704", name: "WELLTOWER INC."}
+  - {ticker: C, cik: "0000831001", name: "CITIGROUP INC"}
+  - {ticker: QCOM, cik: "0000804328", name: "QUALCOMM INC/DE"}
+  - {ticker: ABT, cik: "0000001800", name: "ABBOTT LABORATORIES"}
+  - {ticker: ADI, cik: "0000006281", name: "ANALOG DEVICES INC"}
+  - {ticker: TMUS, cik: "0001283699", name: "T-Mobile US, Inc."}
+  - {ticker: NEE, cik: "0000753308", name: "NEXTERA ENERGY INC"}
+  - {ticker: DE, cik: "0000315189", name: "DEERE & CO"}
+  - {ticker: UNP, cik: "0000100885", name: "UNION PACIFIC CORP"}
+  - {ticker: DHR, cik: "0000313616", name: "DANAHER CORP /DE/"}
+  - {ticker: APP, cik: "0001751008", name: "AppLovin Corp"}
+  - {ticker: SCHW, cik: "0000316709", name: "SCHWAB CHARLES CORP"}
+  - {ticker: T, cik: "0000732717", name: "AT&T INC."}
+  - {ticker: MRVL, cik: "0001835632", name: "Marvell Technology, Inc."}
+  - {ticker: TJX, cik: "0000109198", name: "TJX COMPANIES INC /DE/"}
+  - {ticker: COP, cik: "0001163165", name: "CONOCOPHILLIPS"}
+  - {ticker: PFE, cik: "0000078003", name: "PFIZER INC"}
+  - {ticker: ISRG, cik: "0001035267", name: "INTUITIVE SURGICAL INC"}
+  - {ticker: BX, cik: "0001393818", name: "Blackstone Inc."}
+  - {ticker: FTNT, cik: "0001262039", name: "Fortinet, Inc."}
+  - {ticker: IBKR, cik: "0001381197", name: "Interactive Brokers Group, Inc."}
+  - {ticker: LMT, cik: "0000936468", name: "LOCKHEED MARTIN CORP"}
+  - {ticker: WDC, cik: "0000106040", name: "WESTERN DIGITAL CORP"}
+  - {ticker: NET, cik: "0001477333", name: "Cloudflare, Inc."}
+  - {ticker: SPGI, cik: "0000064040", name: "S&P Global Inc."}
+  - {ticker: VRTX, cik: "0000875320", name: "VERTEX PHARMACEUTICALS INC / MA"}
+  - {ticker: PGR, cik: "0000080661", name: "PROGRESSIVE CORP/OH/"}
+  - {ticker: MO, cik: "0000764180", name: "ALTRIA GROUP, INC."}
+  - {ticker: PLD, cik: "0001045609", name: "Prologis, Inc."}
+  - {ticker: CRM, cik: "0001108524", name: "Salesforce, Inc."}
+  - {ticker: BA, cik: "0000012927", name: "BOEING CO"}
+  - {ticker: ADP, cik: "0000008670", name: "AUTOMATIC DATA PROCESSING INC"}
+  - {ticker: UBER, cik: "0001543151", name: "Uber Technologies, Inc"}
+  - {ticker: LOW, cik: "0000060667", name: "LOWES COMPANIES INC"}
+  - {ticker: MCK, cik: "0000927653", name: "MCKESSON CORP"}
+  - {ticker: SCCO, cik: "0001001838", name: "SOUTHERN COPPER CORP/"}
+  - {ticker: SBUX, cik: "0000829224", name: "STARBUCKS CORP"}
+  - {ticker: PH, cik: "0000076334", name: "Parker-Hannifin Corp"}
+  - {ticker: BKNG, cik: "0001075531", name: "Booking Holdings Inc."}
+  - {ticker: BMY, cik: "0000014272", name: "BRISTOL MYERS SQUIBB CO"}
+  - {ticker: CME, cik: "0001156375", name: "CME GROUP INC."}
+  - {ticker: SYK, cik: "0000310764", name: "STRYKER CORP"}
+  - {ticker: NEM, cik: "0001164727", name: "NEWMONT Corp /DE/"}

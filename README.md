@@ -30,6 +30,8 @@ uv run pytest -q
 
 CI runs the same four on every pull request, with the tests on Linux x64, Linux ARM and macOS ARM.
 
+`scripts/check_phase1.sh` clones the project into a temporary folder and runs everything the first release promises. It still reports failures, because some of those commands don't exist yet.
+
 ## Licence
 
 MIT. See [LICENSE](LICENSE).
