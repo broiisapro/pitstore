@@ -44,5 +44,9 @@ class DuplicateFeature(PitstoreError, ValueError):
     """Two features with one name."""
 
 
+class InvalidFeature(PitstoreError, ValueError):
+    """A feature is declared wrongly, or its result isn't one value per entity."""
+
+
 class UndeclaredInput(PitstoreError, LookupError):
     """A feature asked its view for a field it didn't declare."""
