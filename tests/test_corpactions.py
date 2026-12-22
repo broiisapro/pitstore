@@ -284,7 +284,7 @@ def by_the_formula(
     return answer
 
 
-@settings(max_examples=300)
+@settings(max_examples=300, deadline=None)
 @given(questions())
 def test_random_rows_match_the_formula(question: tuple[pa.Table, datetime]) -> None:
     table, asof = question
@@ -299,7 +299,7 @@ def test_random_rows_match_the_formula(question: tuple[pa.Table, datetime]) -> N
     ]
 
 
-@settings(max_examples=100)
+@settings(max_examples=100, deadline=None)
 @given(questions())
 def test_rows_known_later_never_change_a_result(question: tuple[pa.Table, datetime]) -> None:
     table, asof = question

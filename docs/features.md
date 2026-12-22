@@ -81,3 +81,4 @@ A series shows each session as it looks from the one moment of the view. A price
 
 - **All sessions are New York's.** The features have no way to tell that an entity is traded in Toronto.
 - **A share count is taken to be in the shares of its own date.** If a company files an old count already multiplied by a later split, that split is counted twice.
+- **A spin-off recorded as a split makes `mkt_cap` wrong.** Some price sources give a spin-off a split factor. That's right for adjusted prices, but no new shares were made, so multiplying an older share count by it gives a wrong value until the next report.
