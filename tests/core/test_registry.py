@@ -8,7 +8,13 @@ import pyarrow as pa
 import pytest
 
 from pitstore import registry
-from pitstore.errors import DuplicateFeature, InvalidFeature, UndeclaredInput, UnknownField
+from pitstore.errors import (
+    DuplicateFeature,
+    InvalidFeature,
+    NotAList,
+    UndeclaredInput,
+    UnknownField,
+)
 from pitstore.interfaces import AsOfView
 from pitstore.model import SCHEMA
 from pitstore.registry import Registry
@@ -51,6 +57,15 @@ def test_a_feature_gives_one_sorted_row_per_entity(features: Registry, view: AsO
     assert features.get("equity") is equity
     assert equity.inputs == ("book_equity",)
     assert features.names() == ["equity"]
+
+
+def test_one_entity_still_needs_a_list(features: Registry, view: AsOfView) -> None:
+    @features.feature(name="equity", inputs=("book_equity",))
+    def equity(view: AsOfView, entities: Sequence[str]) -> pl.DataFrame:
+        raise AssertionError("not reached")
+
+    with pytest.raises(NotAList):
+        equity(view, "AAA")
 
 
 def test_undeclared_inputs_are_an_error(features: Registry, view: AsOfView) -> None:

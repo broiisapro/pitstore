@@ -1,6 +1,7 @@
 """The slow view, checked by hand against every line of the as-of rule."""
 
 from collections import Counter
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
@@ -8,7 +9,7 @@ import pyarrow as pa
 import pytest
 from hypothesis import given, settings
 
-from pitstore.errors import InvalidRows, NaiveTime, UnknownField
+from pitstore.errors import InvalidRows, NaiveTime, NotAList, UnknownField
 from pitstore.interfaces import ACTION_COLUMNS, VIEW_COLUMNS
 from pitstore.model import SCHEMA, validate
 from pitstore.testing import KINDS, MemoryView, kinds, questions, store_rows
@@ -177,6 +178,15 @@ def test_mistakes_are_refused() -> None:
         seen.history(["AAA"], ["clsoe"], Q1, Q2)
     with pytest.raises(UnknownField):
         seen.members("close")
+    ask: list[Callable[[], object]] = [
+        lambda: seen.latest("AAA", ["close"]),
+        lambda: seen.latest(["AAA"], "close"),
+        lambda: seen.history("AAA", ["close"], Q1, Q2),
+        lambda: seen.actions("AAA"),
+    ]
+    for question in ask:
+        with pytest.raises(NotAList, match="list"):
+            question()
     with pytest.raises(NaiveTime):
         view(datetime(2018, 6, 1))  # noqa: DTZ001
     with pytest.raises(InvalidRows):

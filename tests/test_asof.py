@@ -15,7 +15,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from pitstore.errors import NaiveTime, UnknownField
+from pitstore.errors import NaiveTime, NotAList, UnknownField
 from pitstore.interfaces import ACTION_COLUMNS, VIEW_COLUMNS
 from pitstore.layout import data_path, partitions
 from pitstore.manifest import FileEntry, Manifest
@@ -197,6 +197,16 @@ def test_mistakes_are_refused(view: View) -> None:
         view(at(6, 1)).latest(["AAA"], ["clsoe"])
     with pytest.raises(NaiveTime):
         view(datetime(2018, 6, 1))  # noqa: DTZ001
+
+
+def test_a_single_string_is_not_a_list(view: View) -> None:
+    seen = view(at(6, 1), row(Q1, at(5, 1), 1.0))
+    with pytest.raises(NotAList):
+        seen.latest("AAA", ["book_equity"])
+    with pytest.raises(NotAList):
+        seen.latest(["AAA"], "book_equity")
+    with pytest.raises(NotAList):
+        seen.actions("AAA")
 
 
 @given(questions())

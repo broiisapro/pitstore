@@ -8,7 +8,7 @@ from datetime import date, datetime
 import polars as pl
 
 from pitstore.errors import DuplicateFeature, InvalidFeature, UndeclaredInput, UnknownField
-from pitstore.interfaces import AsOfView
+from pitstore.interfaces import AsOfView, as_names
 from pitstore.model import group_of
 
 FeatureFunction = Callable[[AsOfView, Sequence[str]], pl.DataFrame]
@@ -71,11 +71,12 @@ class Feature:
 
     def __call__(self, view: AsOfView, entities: Sequence[str]) -> pl.DataFrame:
         """`entity_id` and `value`: one row for each different entity, sorted."""
+        wanted = as_names(entities)
         result = self.function(DeclaredView(view, self.name, self.inputs), entities)
         if dict(result.schema) != {"entity_id": pl.String(), "value": pl.Float64()}:
             raise InvalidFeature(f"{self.name} returned columns {dict(result.schema)}")
         result = result.sort("entity_id")
-        if result["entity_id"].to_list() != sorted(set(entities)):
+        if result["entity_id"].to_list() != wanted:
             raise InvalidFeature(f"{self.name} didn't return one row for each entity")
         if not result["value"].drop_nulls().is_finite().all():
             raise InvalidFeature(f"{self.name} returned NaN or infinity; use null for no value")

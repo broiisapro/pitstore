@@ -3,9 +3,9 @@
 from pathlib import Path
 
 from pitstore.storage.files import LocalFiles
-from pitstore.storage.store import Store
+from pitstore.storage.store import DamagedStore, Store
 
-__all__ = ["Store", "open_storage"]
+__all__ = ["DamagedStore", "Store", "open_storage"]
 
 
 def open_storage(root: str) -> Store:
