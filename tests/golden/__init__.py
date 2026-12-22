@@ -6,6 +6,8 @@ version is written into each file. `rows` only changes with the way rows are has
 `synthetic` with the generator. Then renew the hashes, commit them, and say so in the release notes:
 
     uv run python -m tests.golden
+
+`tests/test_snapshot.py` has the id of a small snapshot of its own. Renew it as well.
 """
 
 import hashlib
