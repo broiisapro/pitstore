@@ -137,6 +137,7 @@ Dashed parts are planned.
 
 - **`known_at` is often a rule and not a fact.** Price history downloaded today is given the time it would have been published. If the provider corrected it since, the correction looks as if it had always been there.
 - **Tiingo gives no announcement dates.** Its splits and dividends count as known when the ex-date opens, which is later than they really were.
+- **The list of real companies has survivorship bias.** `configs/universe_us_large.yaml` was made on 22 December 2026 from companies that are large on that day. Those that failed, shrank or were bought are missing, so it can't show whether a strategy would have worked. The synthetic universe has companies that leave.
 - **Tickers change.** Entities are tickers from a fixed list, and renames aren't followed.
 - **Only US dollars, Canadian dollars and daily data.**
 - **Synthetic data proves nothing about markets.** It's there to test the rules.
