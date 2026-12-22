@@ -1,13 +1,15 @@
-"""Appending rows.
+"""Appending rows, and snapshots of what was appended.
 
 An ingest exists from the moment its record is in `ingests/`, which is written last. Data
-files without a record are left from a crash and don't count.
+files without a record are left from a crash and don't count. A snapshot lists the files
+of every ingest there was, so later ingests don't touch it.
 """
 
 import hashlib
 import json
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import suppress
 from dataclasses import asdict
 from pathlib import PurePosixPath
 from types import MappingProxyType
@@ -15,27 +17,45 @@ from typing import Any
 
 import pyarrow as pa
 import pyarrow.compute as pc
+import pyarrow.dataset as ds
 
-from pitstore.errors import InvalidPath, InvalidRows
+from pitstore.errors import (
+    AmbiguousSnapshot,
+    InvalidManifest,
+    InvalidPath,
+    InvalidRows,
+    PitstoreError,
+    SnapshotNotFound,
+)
+from pitstore.interfaces import Storage
 from pitstore.layout import (
+    GROUPS,
+    LATEST,
     check_relative,
     data_path,
     ingest_path,
     make_ingest_id,
+    parse_data_path,
     parse_ingest_id,
     partitions,
     raw_path,
+    snapshot_path,
 )
-from pitstore.manifest import FileEntry, canonical_json
-from pitstore.model import SCHEMA, SOURCE_SCHEMA, validate
-from pitstore.parquet import rows_digest, write_table
+from pitstore.manifest import FileEntry, Manifest, canonical_json
+from pitstore.model import SCHEMA, SOURCE_SCHEMA, Group, validate
+from pitstore.parquet import read_table, rows_digest, write_table
 from pitstore.storage.files import LocalFiles
 
 RECORD_FORMAT = 1
+SHORTEST_PREFIX = 8
 _NOTHING: Mapping[str, Any] = MappingProxyType({})
 
 
-class Store:
+class DamagedStore(PitstoreError):
+    """A stored file isn't what it was when it was written."""
+
+
+class Store(Storage):
     """Rows in files that are never changed. `open_storage` makes one."""
 
     def __init__(self, files: LocalFiles) -> None:
@@ -55,7 +75,8 @@ class Store:
         snapshot id: no keys, times or paths of this machine.
         """
         _check_rows(source, rows)
-        _check_raw_names(raw)
+        _check_raw(raw)
+        _check_settings(settings)
         digest = rows_digest(rows)
         with self._files.lock():
             ingests = self.ingests()
@@ -69,15 +90,143 @@ class Store:
 
     def ingests(self) -> list[str]:
         """The ids of all complete ingests, oldest first."""
-        records = [PurePosixPath(path) for path in self._files.list("ingests")]
-        # File managers leave hidden files of their own.
-        return [path.stem for path in records if not path.name.startswith(".")]
+        return self._names("ingests", ingest_path)
+
+    def build(self) -> str:
+        """Make a snapshot of every complete ingest and return its id.
+
+        Raises `DamagedStore` if a file isn't what its record or the newest snapshot says.
+        """
+        if not self.ingests():
+            raise SnapshotNotFound("there are no rows to build a snapshot of")
+        with self._files.lock():
+            entries = [entry for ingest_id in self.ingests() for entry in self._entries(ingest_id)]
+            manifest = Manifest(entries)
+            snapshot = manifest.snapshot_id
+            known = self.snapshots()
+            if known and self._files.exists(LATEST):
+                gone = set(self.manifest(self.resolve(None)).files) - set(entries)
+                if gone:
+                    raise DamagedStore(f"{min(gone).path} changed since the newest snapshot")
+            if snapshot not in known:
+                self._files.write_new(snapshot_path(snapshot), manifest.to_bytes())
+            self._files.replace(LATEST, snapshot.encode())
+        return snapshot
+
+    def snapshots(self) -> list[str]:
+        """The ids of all snapshots, in the order of the alphabet. `resolve(None)` is the newest."""
+        return self._names("snapshots", snapshot_path)
+
+    def resolve(self, snapshot: str | None) -> str:
+        """The full id for a prefix of 8 or more characters; the newest build for None."""
+        known = self.snapshots()
+        if snapshot is None:
+            if not self._files.exists(LATEST):
+                raise SnapshotNotFound("no snapshot has been built yet")
+            newest = self._files.read(LATEST).decode(errors="replace")
+            if newest not in known:
+                raise SnapshotNotFound(f"LATEST names {newest!r}, which isn't there")
+            return newest
+        if len(snapshot) < SHORTEST_PREFIX:
+            raise SnapshotNotFound(f"{snapshot!r} is too short, give {SHORTEST_PREFIX} characters")
+        found = [name for name in known if name.startswith(snapshot)]
+        if not found:
+            raise SnapshotNotFound(f"there is no snapshot {snapshot!r}")
+        if len(found) > 1:
+            raise AmbiguousSnapshot(f"{snapshot!r} fits {len(found)} snapshots: {found}")
+        return found[0]
+
+    def manifest(self, snapshot: str) -> Manifest:
+        """The files of a snapshot. Takes a prefix too, like every method below."""
+        snapshot = self.resolve(snapshot)
+        path = snapshot_path(snapshot)
+        try:
+            manifest = Manifest.from_bytes(self._files.read(path))
+        except InvalidManifest as error:
+            raise InvalidManifest(f"{path} is damaged: {error}") from error
+        if manifest.snapshot_id != snapshot:
+            raise InvalidManifest(f"{path} is damaged: it holds {manifest.snapshot_id}")
+        return manifest
+
+    def verify(self, snapshot: str) -> list[str]:
+        """What is wrong with the files of a snapshot, as `<path>: <problem>`.
+
+        Reads every file. Empty means that each byte is what it was when it was built.
+        """
+        try:
+            files = self.manifest(snapshot).files
+        except InvalidManifest as error:
+            return [str(error)]
+        checked = ((entry.path, self._problem(entry)) for entry in files)
+        return [f"{path}: {problem}" for path, problem in checked if problem]
+
+    def dataset(self, snapshot: str, dataset: str, group: str) -> ds.Dataset:
+        """The rows of one group in a snapshot, in `SCHEMA`. Without files it's empty."""
+        wanted = Group(dataset, group)
+        if wanted not in GROUPS:
+            raise InvalidPath(f"there is no {dataset}/{group}")
+        paths = [
+            entry.path
+            for entry in self.manifest(snapshot).files
+            if entry.path.startswith("data/") and parse_data_path(entry.path)[:2] == wanted
+        ]
+        return ds.dataset(paths, SCHEMA, format="parquet", filesystem=self._files.filesystem)
+
+    def _names(self, folder: str, path_of: Callable[[str], str]) -> list[str]:
+        """The ids that files in a folder are named after. Other files are none of ours."""
+        found = []
+        for path in self._files.list(folder):
+            name = PurePosixPath(path).stem
+            with suppress(InvalidPath):
+                if path_of(name) == path:
+                    found.append(name)
+        return found
+
+    def _record(self, ingest_id: str) -> tuple[bytes, dict[str, Any]]:
+        """The record of an ingest, as it is on disk and read."""
+        path = ingest_path(ingest_id)
+        content = self._files.read(path)
+        try:
+            record = json.loads(content)
+            intact = record["ingest_id"] == ingest_id and canonical_json(record) == content
+        except (ValueError, TypeError, KeyError):
+            intact = False
+        if not intact:
+            raise DamagedStore(f"{path} is damaged")
+        return content, record
+
+    def _entries(self, ingest_id: str) -> Iterator[FileEntry]:
+        """What a manifest says about one ingest, after a look at every file."""
+        content, record = self._record(ingest_id)
+        yield FileEntry(ingest_path(ingest_id), _sha256(content), 0)
+        for listed in record["files"]:
+            entry = FileEntry(**listed)
+            problem = self._problem(entry)
+            if problem:
+                raise DamagedStore(f"{entry.path}: {problem}")
+            yield entry
+
+    def _problem(self, entry: FileEntry) -> str | None:
+        """What is wrong with a file, or None."""
+        try:
+            content = self._files.read(entry.path)
+        except FileNotFoundError:
+            return "missing"
+        except OSError as error:
+            return f"can't be opened ({error.strerror})"
+        if _sha256(content) == entry.sha256:
+            return None
+        try:
+            json.loads(content) if entry.path.endswith(".json") else read_table(content)
+        except (ValueError, OSError, pa.ArrowException):
+            return "damaged, it can't be read any more"
+        return "changed since it was written"
 
     def _holds(self, ingest_id: str, source: str, digest: str) -> bool:
         parts = parse_ingest_id(ingest_id)
         if (parts.source, parts.digest) != (source, digest[:8]):
             return False
-        record = json.loads(self._files.read(ingest_path(ingest_id)))
+        _, record = self._record(ingest_id)
         return bool(record["rows_sha256"] == digest)
 
     def _write(
@@ -130,10 +279,34 @@ def _check_rows(source: str, rows: pa.Table) -> None:
     others = [name for name in pc.unique(rows["source"]).to_pylist() if name != source]
     if others:
         raise InvalidRows(f"rows from {others} can't be added as {source!r}")
+    years = pc.min_max(pc.year(rows["valid_from"])).as_py()
+    if years["min"] < 1000 or years["max"] > 9999:
+        raise InvalidRows(f"valid_from goes from year {years['min']} to {years['max']}")
 
 
-def _check_raw_names(raw: Mapping[str, bytes]) -> None:
-    """Refuse names that some file system can't keep apart."""
+def _is_text(value: object) -> bool:
+    """Whether it's a string that can be stored as UTF-8."""
+    if not isinstance(value, str):
+        return False
+    try:
+        value.encode()
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _check_settings(settings: Mapping[str, str]) -> None:
+    for name, value in settings.items():
+        if not _is_text(name) or not _is_text(value):
+            # Without the value, in case it's something that shouldn't be shown.
+            raise TypeError(f"setting {name!r} and its value must be text")
+
+
+def _check_raw(raw: Mapping[str, bytes]) -> None:
+    """Refuse what can't be stored, and names that some file system can't keep apart."""
+    for name, content in raw.items():
+        if not _is_text(name) or not isinstance(content, bytes):
+            raise TypeError(f"raw file {name!r} must have a name in text and hold bytes")
     seen: dict[PurePosixPath, str] = {}
     for name in sorted(raw):
         path = PurePosixPath(unicodedata.normalize("NFC", check_relative(name)).casefold())

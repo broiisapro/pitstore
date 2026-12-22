@@ -4,11 +4,14 @@ import hashlib
 import json
 import multiprocessing
 import os
+import re
 from collections.abc import Callable
+from datetime import date
 from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
+import pyarrow.compute as pc
 import pytest
 
 from pitstore.errors import InvalidPath, InvalidRows, UnknownField
@@ -297,12 +300,55 @@ def test_raw_names_that_cannot_be_files_side_by_side(
     assert not root.exists()
 
 
-def test_hidden_files_are_not_ingests(tmp_path: Path, rows: pa.Table) -> None:
+def test_settings_and_raw_files_are_checked_before_anything_is_written(
+    tmp_path: Path, rows: pa.Table
+) -> None:
+    root = tmp_path / "store"
+    storage = open_storage(str(root))
+    settings: list[Any] = [{"seed": 7}, {7: "seed"}, {"path": None}, {"name": "\ud800"}]
+    for wrong in settings:
+        with pytest.raises((TypeError, ValueError), match="setting"):
+            storage.append("synthetic", rows, RAW, wrong)
+    raws: list[Any] = [{"a": "text"}, {"a": None}, {"\ud800": b""}]
+    for wrong in raws:
+        with pytest.raises((TypeError, ValueError), match="raw"):
+            storage.append("synthetic", rows, wrong)
+    assert not root.exists()
+
+
+@pytest.mark.parametrize("year", [999, 1])
+def test_years_that_have_no_folder_are_refused(tmp_path: Path, rows: pa.Table, year: int) -> None:
+    root = tmp_path / "store"
+    row = rows.filter(pc.equal(rows["field"], "shares_outstanding")).slice(0, 1)
+    old = pa.array([date(year, 12, 31)], pa.date32())
+    old_row = row.set_column(row.column_names.index("valid_from"), "valid_from", old)
+    with pytest.raises(InvalidRows, match=f"valid_from.*{year}"):
+        open_storage(str(root)).append("synthetic", pa.concat_tables([rows, old_row]), RAW)
+    assert not root.exists()
+
+
+def test_unrelated_files_are_not_ingests(tmp_path: Path, rows: pa.Table, other: pa.Table) -> None:
     storage = open_storage(str(tmp_path))
     first = storage.append("synthetic", rows)
-    (tmp_path / "ingests/.DS_Store").write_bytes(b"")
-    (tmp_path / f"ingests/._{first}.json").write_bytes(b"")
+    names = ["notes.json", ".DS_Store", f"._{first}.json", f"{first} copy.json", f"{first}.txt"]
+    for name in [*names, f"old/{first}.json", "999999-synthetic-0a1b2c3d.json.bak"]:
+        path = tmp_path / "ingests" / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(b"")
     assert storage.ingests() == [first]
+    assert storage.append("synthetic", rows) == first
+    assert storage.append("synthetic", other)[:7] == "000002-"
+
+
+def test_the_example_on_the_page(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    page = (Path(__file__).parents[1] / "docs/storage.md").read_text()
+    monkeypatch.chdir(tmp_path)
+    names: dict[str, Any] = {}
+    exec(page.split("```python\n", 1)[1].split("```", 1)[0], names)
+    assert re.findall(r"\d{6}-synthetic-[0-9a-f]{8}", page) == [names["ingest_id"]]
+    assert names["storage"].snapshots() == [names["snapshot"]]
+    shown = re.findall(r"\b[0-9a-f]{12}\b", page)
+    assert shown == [names["snapshot"][:12]]
 
 
 def test_a_url_is_not_taken_for_a_folder() -> None:
