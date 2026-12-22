@@ -102,11 +102,8 @@ flowchart LR
     append[Append new files] --> build[Build a snapshot]
     build --> view[As-of view: one snapshot, one moment]
     view --> features[Features]
-    features --> results[Results, sorted]:::planned
-    classDef planned stroke-dasharray: 5 5
+    features --> results[Results, sorted and rounded]
 ```
-
-Dashed parts are planned.
 
 ## Parts
 
@@ -122,12 +119,13 @@ Dashed parts are planned.
 | `testing.py` | The slow, correct view and random rows | built |
 | `storage/` | [Appending files; building, listing and verifying snapshots](storage.md) | built |
 | `query/` | [Values, histories, corporate actions and universes as of a moment](queries.md) | built |
-| `store.py` | The public `PitStore` class | planned |
+| `store.py` | [`PitStore`, one class for every question](queries.md) | built |
 | `calendars.py`, `corpactions/` | [Sessions and adjusted prices](features.md) | built |
 | `features/` | [Ten features](features.md#the-ten-features) | built |
 | `ingest/` | [Prices from Tiingo, reports from the SEC, USD/CAD from the Bank of Canada](ingestion.md) | built |
-| `cli.py` | [Commands for a terminal](cli.md) | built |
-| `qa.py`, `repro.py` | Quality report and repeatable runs | planned |
+| `cli.py`, `qa.py` | [Commands and the quality report](cli.md) | built |
+| `repro.py` | Rounding and saving results | built |
+| `repro.py` | Repeatable runs from a snapshot id | planned |
 
 ## Why it's built this way
 
