@@ -17,23 +17,28 @@ def utc(*parts: int) -> datetime:
 
 
 @pytest.mark.parametrize("exchange", ["XNYS", "XTSE"])
-@pytest.mark.parametrize("source", ["synthetic", "tiingo"])
-def test_prices_are_known_at_six_in_the_evening_where_the_exchange_is(
-    source: str, exchange: str
+def test_synthetic_prices_are_known_at_six_in_the_evening_where_the_exchange_is(
+    exchange: str,
 ) -> None:
-    winter = known_at_for(source, "price", day=date(2018, 1, 16), exchange=exchange)
-    summer = known_at_for(source, "price", day=date(2018, 7, 16), exchange=exchange)
+    winter = known_at_for("synthetic", "price", day=date(2018, 1, 16), exchange=exchange)
+    summer = known_at_for("synthetic", "price", day=date(2018, 7, 16), exchange=exchange)
     assert winter == utc(2018, 1, 16, 23)
     assert summer == utc(2018, 7, 16, 22)
     assert winter.tzinfo is UTC
 
 
+def test_tiingo_prices_are_known_when_exchanges_stop_correcting_them() -> None:
+    # 20:00 in New York is already the next day in UTC.
+    assert known_at_for("tiingo", "price", day=date(2018, 1, 16)) == utc(2018, 1, 17, 1)
+    assert known_at_for("tiingo", "price", day=date(2018, 7, 16)) == utc(2018, 7, 17, 0)
+
+
 def test_prices_follow_the_clock_change_from_one_session_to_the_next() -> None:
     # Clocks went forward on Sunday 11 March 2018 and back on Sunday 4 November.
-    assert known_at_for("tiingo", "price", day=date(2018, 3, 9)) == utc(2018, 3, 9, 23)
-    assert known_at_for("tiingo", "price", day=date(2018, 3, 12)) == utc(2018, 3, 12, 22)
-    assert known_at_for("tiingo", "price", day=date(2018, 11, 2)) == utc(2018, 11, 2, 22)
-    assert known_at_for("tiingo", "price", day=date(2018, 11, 5)) == utc(2018, 11, 5, 23)
+    assert known_at_for("synthetic", "price", day=date(2018, 3, 9)) == utc(2018, 3, 9, 23)
+    assert known_at_for("synthetic", "price", day=date(2018, 3, 12)) == utc(2018, 3, 12, 22)
+    assert known_at_for("synthetic", "price", day=date(2018, 11, 2)) == utc(2018, 11, 2, 22)
+    assert known_at_for("synthetic", "price", day=date(2018, 11, 5)) == utc(2018, 11, 5, 23)
 
 
 def test_exchange_rates_are_known_at_half_past_four_in_new_york() -> None:

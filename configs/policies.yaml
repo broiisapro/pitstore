@@ -24,7 +24,9 @@ sources:
     membership: {zone: America/New_York, moment: true, may_precede: true}
 
   tiingo:
-    price: {zone: exchange, time: "18:00", may_precede: false}
+    # Tiingo has most closes at 17:30, but exchanges may correct them until 20:00 New York time:
+    # https://www.tiingo.com/documentation/end-of-day, read on 22 December 2026.
+    price: {zone: exchange, time: "20:00", may_precede: false}
     # Tiingo gives no announcement date, so an action is known when its ex-date opens.
     events: {zone: exchange, time: "09:30", may_precede: true}
     membership: {zone: America/New_York, moment: true, may_precede: true}
