@@ -18,6 +18,7 @@ from bisect import bisect_right
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
+from itertools import pairwise
 from math import fsum
 from pathlib import Path
 
@@ -81,9 +82,7 @@ def moment(day: date) -> datetime:
 def month_ends(sessions: list[date]) -> list[int]:
     """The positions of the last session of each month that has a session after it."""
     return [
-        n
-        for n, (day, following) in enumerate(zip(sessions, sessions[1:], strict=False))
-        if day.month != following.month
+        n for n, (day, following) in enumerate(pairwise(sessions)) if day.month != following.month
     ]
 
 
@@ -109,7 +108,7 @@ def run(root: str, snapshot: str) -> Result:
     ends = month_ends(sessions)
     lines, companies = [], {}
     places: dict[str, dict[tuple[str, str], int]] = {rule: {} for rule in RULES}
-    for this, following in zip(ends, ends[1:], strict=False):
+    for this, following in pairwise(ends):
         month = sessions[this].isoformat()
         # The close that the ranking uses is known after trading ends, so nobody can buy at
         # it. The first chance is the next session.
@@ -157,7 +156,7 @@ def summary(
             *spreads,
             "",
             f"With closes known a day later, {moved} of {len(both)} rankings put a company in",
-            "another tenth. The companies and the prices they were bought at are the same.",
+            "another tenth. Both runs buy and sell on the same days at the same prices.",
             "",
             "This is made-up data with random returns. It says nothing about real markets, and",
             "there are no trading costs in it.",

@@ -6,6 +6,7 @@ import sys
 from datetime import date
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import polars as pl
 import pytest
@@ -38,16 +39,22 @@ def store(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, str]:
     return root, storage.build()
 
 
+@pytest.fixture(scope="module")
+def result(study: ModuleType, store: tuple[Path, str]) -> Any:
+    """The study itself, done once for every test that only reads it."""
+    return study.run(str(store[0]), store[1])
+
+
 def tree(folder: Path) -> dict[str, bytes]:
     return {path.name: path.read_bytes() for path in folder.iterdir()}
 
 
 def test_twice_from_one_id_gives_the_same_files(store: tuple[Path, str], tmp_path: Path) -> None:
     root, snapshot = store
+    command = [sys.executable, STUDY, "--root", root, "--snapshot", snapshot, "--out"]
     runs = [
         subprocess.Popen(
-            [sys.executable, STUDY, "--root", root, "--snapshot", snapshot[:12]]
-            + ["--out", tmp_path / name],
+            [*command, tmp_path / name],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         )
         for name in ("a", "b")
@@ -66,20 +73,20 @@ def test_twice_from_one_id_gives_the_same_files(store: tuple[Path, str], tmp_pat
     assert summary in printed[0][0]
 
 
-def test_the_table(study: ModuleType, store: tuple[Path, str]) -> None:
-    table = study.run(*map(str, store)).table
+def test_the_table(result: Any) -> None:
+    table = result.table
     deciles = [f"decile_{n}" for n in range(1, 11)]
     assert table.columns == ["month", "prices_known", "companies", *deciles, "spread"]
     assert table["prices_known"].unique().sort().to_list() == ["a day later", "at 18:00"]
-    # A year of prices comes first, and the last month needs a month after it.
-    assert table["month"].min() == "2017-12-29"
+    # The signal goes back 252 sessions and 2017 had 251. The last month needs one after it.
+    assert table["month"].min() == "2018-01-31"
     assert table["month"].max() == "2019-10-31"
-    assert table.height == 2 * 23
+    assert table.height == 2 * 22
     gap = table["decile_10"] - table["decile_1"] - table["spread"]
     assert gap.abs().max() < 1e-12
 
 
-def test_one_month_worked_out_step_by_step(study: ModuleType, store: tuple[Path, str]) -> None:
+def test_one_month_worked_out_step_by_step(result: Any, store: tuple[Path, str]) -> None:
     root, snapshot = store
     pit = PitStore(root)
     asof = "2018-06-29T23:00:00Z"
@@ -96,15 +103,13 @@ def test_one_month_worked_out_step_by_step(study: ModuleType, store: tuple[Path,
         )
         assert prices["day"].to_list()[0] == date(2018, 7, 2)
         returns.append(prices["value"].to_list()[-1] / prices["value"].to_list()[0] - 1)
-    table = study.run(str(root), snapshot).table
-    (row,) = table.filter(month="2018-06-29", prices_known="at 18:00").to_dicts()
+    (row,) = result.table.filter(month="2018-06-29", prices_known="at 18:00").to_dicts()
     assert row["decile_10"] == pytest.approx(sum(returns) / 4)
 
 
 def test_delisted_companies_are_in_the_months_before_they_left(
-    study: ModuleType, store: tuple[Path, str]
+    result: Any, store: tuple[Path, str]
 ) -> None:
-    result = study.run(*map(str, store))
     members = {date.fromisoformat(month): names for month, names in result.companies.items()}
     pit = PitStore(store[0])
     gone = [event.entity_id for event in events(**MARKET) if event.kind == "delisting"]
@@ -125,21 +130,24 @@ def test_delisted_companies_are_in_the_months_before_they_left(
     assert checked > 0
 
 
-def test_every_month_is_the_last_session_of_its_month(
-    study: ModuleType, store: tuple[Path, str]
-) -> None:
+def test_every_month_is_the_last_session_of_its_month(result: Any) -> None:
     calendar = trading_calendar("XNYS")
-    months = [date.fromisoformat(month) for month in study.run(*map(str, store)).companies]
+    months = [date.fromisoformat(month) for month in result.companies]
     sessions = calendar.between(date(2017, 1, 1), date(2020, 1, 31))
     for month in months:
         following = sessions[sessions.index(month) + 1]
         assert following.month != month.month
 
 
-def test_a_later_price_uses_only_older_closes(study: ModuleType) -> None:
-    """The second run asks a day earlier, so it can only know less."""
-    on_time, late = study.RULES["at 18:00"], study.RULES["a day later"]
-    assert late > on_time
+def test_the_second_run_asks_a_day_earlier(
+    study: ModuleType, result: Any, store: tuple[Path, str]
+) -> None:
+    order = study.ranked(PitStore(store[0]), store[1], study.moment(date(2018, 6, 28)))
+    assert order != result.companies["2018-06-29"]
+    (late,) = result.table.filter(month="2018-06-29", prices_known="a day later").to_dicts()
+    earned = study.Prices(PitStore(store[0]), store[1], date(2017, 1, 1), date(2019, 12, 31))
+    worst = [earned.earned(name, date(2018, 7, 2), date(2018, 8, 1)) for name in order[:4]]
+    assert late["decile_1"] == pytest.approx(sum(worst) / 4)
 
 
 def test_wrong_usage(store: tuple[Path, str], tmp_path: Path) -> None:
