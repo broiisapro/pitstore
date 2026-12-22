@@ -16,6 +16,10 @@ class UnknownField(PitstoreError, ValueError):
     """A field, feature or universe name that doesn't exist."""
 
 
+class NotAList(PitstoreError, TypeError):
+    """One string where a list of names belongs. Python would take it as a list of letters."""
+
+
 class NaiveTime(PitstoreError, ValueError):
     """A moment without a time zone, which could mean 24 different ones."""
 

@@ -6,6 +6,9 @@ could first be known. A correction is a new row with a later `known_at`. A null 
 """
 
 import re
+from collections.abc import Callable
+from datetime import date, datetime
+from functools import partial
 from typing import Any, NamedTuple
 
 import pyarrow as pa
@@ -50,6 +53,9 @@ FIELDS = {
     "split": Group("actions", "events"),
     "dividend": Group("actions", "events"),
 }
+FLOWS = frozenset({"net_income_fy", "net_income_q"})
+"""Fields about a whole period, which nobody can know before `valid_to`."""
+
 UNIVERSES = frozenset({"synth_all", "us_large"})
 """Universe names, listed so that a mistyped field isn't taken for a new universe."""
 
@@ -125,19 +131,38 @@ def _check_known_at(table: pa.Table, policies: Policies) -> None:
     for source, field in ((row["source"], row["field"]) for row in combinations):
         group = group_of(field).group
         try:
-            if policies.may_precede(source, group):
-                continue
+            rule = policies.rule(source, group)
         except PolicyError as error:
             raise InvalidRows(str(error)) from error
+        if rule.may_precede:
+            continue
         chosen = pc.and_(pc.equal(table["source"], source), pc.equal(table["field"], field))
         rows = table.filter(chosen)
-        days = pc.unique(rows["valid_from"])
-        starts = pa.array(
-            [policies.start_of_day(source, group, day) for day in days.to_pylist()],
-            SCHEMA.field("known_at").type,
+        clock = f"{rule.time:%H:%M} on " if rule.time and not rule.moment else ""
+        _refuse_before(
+            rows,
+            "valid_from",
+            partial(policies.earliest, source, group),
+            f"known_at is before {clock}valid_from",
         )
-        start = pc.take(starts, pc.index_in(rows["valid_from"], value_set=days))
-        _refuse_where(rows, pc.less(rows["known_at"], start), "known_at is before valid_from")
+        if field in FLOWS:
+            _refuse_where(rows, pc.is_null(rows["valid_to"]), f"{field} has no valid_to")
+            _refuse_before(
+                rows,
+                "valid_to",
+                partial(policies.start_of_day, source, group),
+                "known_at is before valid_to, when its period is over",
+            )
+
+
+def _refuse_before(
+    rows: pa.Table, column: str, moment: Callable[[date], datetime], problem: str
+) -> None:
+    """Refuse rows known before the moment that belongs to the day in `column`."""
+    days = pc.unique(rows[column])
+    moments = pa.array([moment(day) for day in days.to_pylist()], SCHEMA.field("known_at").type)
+    limit = pc.take(moments, pc.index_in(rows[column], value_set=days))
+    _refuse_where(rows, pc.less(rows["known_at"], limit), problem)
 
 
 def _refuse_where(table: pa.Table, bad: Any, problem: str) -> None:
