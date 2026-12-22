@@ -27,7 +27,8 @@ Sources rarely say when they published a value, so `configs/policies.yaml` has a
 
 | Data | Known at |
 |---|---|
-| Daily prices | 18:00 on the session, where the exchange is |
+| Daily prices from Tiingo | 20:00 on the session, where the exchange is. Until then exchanges may still correct them |
+| Synthetic prices | 18:00 on the session, New York time |
 | Company reports | The moment the SEC accepted the filing. Without one, the end of the filing date |
 | USD/CAD | 16:30 in New York |
 | Splits and dividends from Tiingo | The opening of the ex-date |
@@ -97,9 +98,9 @@ That only works if the same rows always give the same bytes. `pitstore.parquet.w
 ```mermaid
 flowchart LR
     synthetic[Synthetic data] --> append
-    boc[Bank of Canada] --> append
-    sources[SEC, Tiingo]:::planned --> append
-    append[Append new files] --> build[Build a snapshot]:::planned
+    sources[SEC, Bank of Canada] --> append
+    tiingo[Tiingo]:::planned --> append
+    append[Append new files] --> build[Build a snapshot]
     build --> view[As-of view: one snapshot, one moment]
     view --> features[Features]:::planned
     features --> results[Results, sorted]:::planned
@@ -120,14 +121,13 @@ Dashed parts are planned.
 | `registry.py` | The `@feature` decorator | built |
 | `synthetic.py` | [Seeded data with traps](synthetic.md) | built |
 | `testing.py` | The slow, correct view and random rows | built |
-| `storage/` | [Appending files](storage.md) | built |
-| `storage/` | Building, listing and verifying snapshots | planned |
-| `query/` | [The newest values and corporate actions as of a moment](queries.md) | built |
-| `query/`, `store.py` | Histories, universes and the public `PitStore` class | planned |
+| `storage/` | [Appending files; building, listing and verifying snapshots](storage.md) | built |
+| `query/` | [Values, histories, corporate actions and universes as of a moment](queries.md) | built |
+| `store.py` | The public `PitStore` class | planned |
 | `calendars.py`, `corpactions/` | [Sessions and adjusted prices](features.md) | built |
 | `features/` | Ten features | planned |
-| `ingest/` | [USD/CAD from the Bank of Canada](ingestion.md) | built |
-| `ingest/` | Reports from the SEC, prices from Tiingo | planned |
+| `ingest/` | [USD/CAD from the Bank of Canada, reports from the SEC](ingestion.md) | built |
+| `ingest/` | Prices from Tiingo | planned |
 | `cli.py`, `qa.py`, `repro.py` | Commands and checks | planned |
 
 ## Why it's built this way
