@@ -6,9 +6,27 @@ Sources in `pitstore/ingest/` turn what a provider sends into rows with both clo
 |---|---|---|
 | Bank of Canada | `fx_usdcad` | built |
 | SEC | Shares outstanding, book equity, net income | built |
-| Tiingo | Raw prices and volume, splits, dividends | planned |
+| Tiingo | Raw prices and volume, splits, dividends | built |
 
 Every source has the same three parts, described by `pitstore.interfaces.Source`: a `name`, `fetch()` for the rows and `raw()` for the files exactly as they were sent. Nothing is downloaded until one of them is called.
+
+`open_source` makes one from plain text options, which is what a command line has:
+
+```python
+from pitstore.ingest import open_source
+
+open_source("boc", start="2024-03-04", end="2024-04-05")
+open_source("sec", tickers="AAPL,MSFT,JNJ")
+open_source("tiingo", tickers="AAPL", start="2015-01-01", end="2024-12-31")
+```
+
+| Source | Options |
+|---|---|
+| `boc` | `start`, `end` |
+| `sec` | `tickers`, `universe` |
+| `tiingo` | `tickers`, `universe`, `start`, `end`, `cache` |
+
+Without `tickers`, the SEC and Tiingo sources read every company in `configs/universe_us_large.yaml`, or in the file given as `universe`. Only then do the companies also become members of the universe `us_large`. That list was made in 2026 and counts as known since 2000, so it has survivorship bias: don't judge a strategy with it.
 
 ## Bank of Canada
 
@@ -59,14 +77,41 @@ The SEC wants a name and an email address with every request. They're read from 
 - **Only US dollars.** Figures in other currencies are left out and counted, since a row doesn't say its currency.
 - **Typing errors are left out and counted**: periods that were not over when the report was filed, and two values for one period in the same filing.
 
+## Tiingo
+
+`pitstore.ingest.tiingo.TiingoPrices` reads daily prices of US stocks. **Nothing here has been checked against the live service yet.** It follows Tiingo's [description](https://www.tiingo.com/documentation/end-of-day), and the tests use invented numbers in that shape.
+
+It needs a free key in the environment variable `TIINGO_API_KEY`. Tiingo's licence doesn't allow sharing its data, so keep a store with it out of any public repository.
+
+| Tiingo's column | Field | Known at |
+|---|---|---|
+| `close`, `volume` | `close`, `volume` | 18:00 in New York on that day |
+| `splitFactor`, unless it's 1 | `split` | 09:30 in New York on the ex-date |
+| `divCash`, unless it's 0 | `dividend` | 09:30 in New York on the ex-date |
+
+The adjusted columns are never read. They're worked out with every split and dividend up to today, so they contain the future.
+
+- **The history wasn't really known then.** It's downloaded today, so `known_at` is a rule and not a fact. If Tiingo corrected a price since, the correction looks as if it had always been there. Tiingo also says that exchanges may send corrections until 20:00, two hours after the rule counts a price as known.
+- **Splits and dividends look as if nobody knew them before the ex-date.** They're announced days or weeks earlier, but Tiingo gives no announcement date. So a question asked in between doesn't see them.
+- **Tickers change, and pitstore doesn't follow.** An entity is a ticker from a fixed list. After a renaming its history may be missing, or belong to another company that had the ticker before.
+- **A spin-off may look like a split.** Tiingo uses `splitFactor` for some other distributions too. That's right for prices, but `mkt_cap` would count shares that don't exist.
+- **Today is never asked for**, because its price may still be corrected. Without an `end` the newest day is yesterday.
+- **Days without a price are left out and counted** in `skipped`.
+
+### The limit of the free plan
+
+Tiingo's free plan allowed 50 requests an hour and 1,000 a day in December 2026. One ticker is one request, so the whole list takes more than one hour. Each answer is kept in a folder, by default `~/.cache/pitstore/tiingo`. When the limit is reached, the source stops and says how far it got; the same command an hour later carries on from there. No rows are stored until every ticker is there.
+
+Give an `end` if the download may run past midnight. Without one the question is a new one the next day and starts again. Kept answers are used for as long as they're there: delete the folder to download them again.
+
 ## How requests are made
 
 All sources share `pitstore.ingest.http.HttpClient`:
 
 - 10 seconds to connect, and 30 seconds without receiving anything, before a try counts as failed.
-- Timeouts, broken connections, 429 and 5xx answers are tried up to 4 times, 1, 2 and 4 seconds apart or as long as the server asks. If it asks for more than a minute, the ingest stops and says so.
+- Timeouts, broken connections, 429 and 5xx answers are tried up to 4 times, 1, 2 and 4 seconds apart or as long as the server asks. If it asks for more than a minute, the ingest stops and says so. Tiingo's 429 means that the limit of the plan is reached, so it's never tried again.
 - Other refusals, such as 404, are final.
-- Each source has its own rate limit, and retries count towards it. The Bank of Canada gets at most one request a second, the SEC five.
+- Each source has its own rate limit, and retries count towards it. The Bank of Canada gets at most one request a second, Tiingo two, the SEC five.
 - The user agent is `pitstore/<version>` and nothing else, except for the SEC. Error messages leave out headers and the query, since those can hold a key.
 
-Tests never use the network. They run on [recorded answers](../tests/fixtures/README.md).
+Tests never use the network. They run on [recorded and invented answers](../tests/fixtures/README.md).
