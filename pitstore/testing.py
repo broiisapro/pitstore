@@ -210,7 +210,12 @@ def questions() -> "SearchStrategy[tuple[pa.Table, datetime]]":
             lambda hours: datetime.combine(FIRST_DAY, time(), UTC) + timedelta(hours=hours)
         )
         moments: list[datetime] = [row["known_at"] for row in rows]
-        asof = draw(st.one_of(st.sampled_from(moments), anywhere) if moments else anywhere)
+        if moments:
+            # Once everything is known, news that came weeks late counts too.
+            afterwards = st.just(max(moments) + timedelta(hours=1))
+            asof = draw(st.one_of(st.sampled_from(moments), anywhere, afterwards))
+        else:
+            asof = draw(anywhere)
         return pa.Table.from_pylist(rows, SCHEMA), asof
 
     return draw_question()
