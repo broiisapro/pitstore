@@ -5,13 +5,17 @@ import shlex
 import shutil
 import subprocess
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 
+import pyarrow as pa
+import pyarrow.compute as pc
 import pytest
 from typer.testing import CliRunner, Result
 
 from pitstore.cli import app
 from pitstore.storage import open_storage
+from pitstore.synthetic import generate
 
 INGEST = "pitstore ingest synthetic --seed 7 --entities 2 --years 2 --root ./store"
 
@@ -47,6 +51,7 @@ RELEASE = (
     "uv run pitstore ingest synthetic --seed 7 --entities 200 --years 15 --root ./store",
     "uv run pitstore build --root ./store",
     "uv run pitstore snapshot verify --root ./store --id S1",
+    "uv run pitstore qa --root ./store",
 )
 
 
@@ -59,7 +64,7 @@ def installed(command: str) -> "subprocess.CompletedProcess[str]":
 
 
 def test_the_commands_of_the_first_release(folder: Path) -> None:
-    ingest, build, verify = RELEASE
+    ingest, build, verify, qa = RELEASE
     done = installed(ingest)
     assert (done.returncode, done.stderr) == (0, "")
     done = installed(build)
@@ -68,6 +73,9 @@ def test_the_commands_of_the_first_release(folder: Path) -> None:
     verify = verify.replace("S1", done.stdout.strip())
     done = installed(verify)
     assert (done.returncode, done.stdout, done.stderr) == (0, "verified\n", "")
+    done = installed(qa)
+    assert (done.returncode, done.stderr) == (0, "")
+    assert "no row breaks a known-at rule" in done.stdout.splitlines()
 
     shutil.copytree("store", "copy")
     damaged = a_data_file(folder / "copy")
@@ -188,6 +196,37 @@ def test_a_file_where_the_store_should_be() -> None:
     assert (result.exit_code, result.stdout) == (1, "")
     assert result.stderr.startswith("error: ")
     assert "store" in result.stderr
+
+
+def test_qa_reports_on_the_chosen_snapshot(snapshot: str) -> None:
+    newest = pitstore("pitstore qa --root ./store")
+    assert newest.exit_code == 0
+    assert newest.stdout.splitlines()[0] == f"snapshot {snapshot}"
+    assert "facts/price/close" in newest.stdout
+    assert pitstore(f"pitstore qa --root ./store --snapshot {snapshot:.8}").stdout == newest.stdout
+
+
+def test_qa_names_a_planted_row_and_fails(snapshot: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = generate(seed=9, entities=1, years=2)
+    early = rows.filter(pc.equal(rows["field"], "close")).slice(0, 1)
+    column = rows.schema.get_field_index("known_at")
+    midnight = pa.array([datetime(2018, 1, 1, tzinfo=UTC)], rows.schema.field(column).type)
+    early = early.set_column(column, rows.schema.field(column), midnight)
+    monkeypatch.setattr("pitstore.storage.store.validate", lambda *_, **__: None)
+    open_storage("store").append("synthetic", early)
+    pitstore("pitstore build --root ./store")
+    result = pitstore("pitstore qa --root ./store")
+    assert result.exit_code == 1
+    assert "1 row breaks a known-at rule:" in result.stdout
+    assert "SYN000001 close of 2018-01-02 from 000002-synthetic-" in result.stdout
+    assert pitstore(f"pitstore qa --root ./store --snapshot {snapshot}").exit_code == 0
+
+
+def test_qa_refuses_a_damaged_store(snapshot: str) -> None:
+    a_data_file(Path("store")).write_bytes(b"damaged")
+    result = pitstore("pitstore qa --root ./store")
+    assert (result.exit_code, result.stdout) == (1, "")
+    assert result.stderr.startswith("error: data/facts/price/")
 
 
 def test_output_can_be_cut_off(snapshot: str) -> None:
