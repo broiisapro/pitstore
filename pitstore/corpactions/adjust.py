@@ -32,24 +32,61 @@ def adjusted_closes(
     close before a dividend is missing, or the dividend is as large as that close.
     """
     calendar = trading_calendar(exchange)
-    newest = _newest_sessions(view, entities, calendar)
-    last = newest["newest"].max()
+    spans = newest_sessions(view, entities, calendar)
+    last = spans["newest"].max()
     sessions = calendar.between(start, last) if isinstance(last, date) and start <= last else []
     if not sessions or end < sessions[0]:
         return pl.DataFrame(schema=_COLUMNS)
+    spans = spans.with_columns(
+        pl.lit(sessions[0]).alias("first"),
+        pl.min_horizontal("newest", pl.lit(end)).alias("last"),
+    )
+    return adjust(view, session_grid(spans, calendar), spans, calendar)
 
-    # Read up to the newest close even if `end` is earlier: a later dividend changes the
+
+def newest_sessions(
+    view: AsOfView, entities: Sequence[str], calendar: TradingCalendar
+) -> pl.DataFrame:
+    """`entity_id` and `newest`, the session of its newest known close, if it has one."""
+    latest = view.latest(entities, ["close"])
+    return latest.select("entity_id", _on_or_before(latest["valid_from"], calendar, "newest"))
+
+
+def session_grid(spans: pl.DataFrame, calendar: TradingCalendar) -> pl.DataFrame:
+    """Every session from `first` to `last` of each `entity_id`, sorted."""
+    first, last = spans["first"].min(), spans["last"].max()
+    if not (isinstance(first, date) and isinstance(last, date)):
+        return pl.DataFrame(schema={"entity_id": pl.String(), "session": pl.Date()})
+    sessions = pl.DataFrame(
+        {"session": calendar.between(first, last)}, schema={"session": pl.Date()}
+    )
+    return (
+        spans.join(sessions, how="cross")
+        .filter(pl.col("session").is_between("first", "last"))
+        .select("entity_id", "session")
+        .sort("entity_id", "session")
+    )
+
+
+def adjust(
+    view: AsOfView, grid: pl.DataFrame, spans: pl.DataFrame, calendar: TradingCalendar
+) -> pl.DataFrame:
+    """`grid` with `close` and `close_adj`. `spans` has the `first` and `newest` session."""
+    first, last = spans["first"].min(), spans["newest"].max()
+    if not (isinstance(first, date) and isinstance(last, date)):
+        return pl.DataFrame(schema=_COLUMNS)
+    entities = spans["entity_id"].to_list()
+    # Read up to the newest close even if the grid ends earlier: a later dividend changes the
     # prices before it, and its factor needs the close of the session before its ex-date.
-    closes = view.history(entities, ["close"], sessions[0], sessions[-1]).select(
+    closes = view.history(entities, ["close"], first, last).select(
         "entity_id", pl.col("valid_from").alias("session"), pl.col("value").alias("close")
     )
-    actions = view.actions(entities).join(newest, on="entity_id")
-    actions = actions.filter(pl.col("ex_date") > sessions[0], pl.col("ex_date") <= pl.col("newest"))
-    wanted = pl.DataFrame({"session": sessions}, schema={"session": pl.Date()})
+    actions = view.actions(entities).join(spans, on="entity_id")
+    actions = actions.filter(
+        pl.col("ex_date") > pl.col("first"), pl.col("ex_date") <= pl.col("newest")
+    )
     prices = (
-        newest.join(wanted, how="cross")
-        .filter(pl.col("session") <= pl.min_horizontal("newest", pl.lit(end)))
-        .join(closes, on=["entity_id", "session"], how="left")
+        grid.join(closes, on=["entity_id", "session"], how="left")
         # The first ex-date after a session is the first one on or after the next day.
         .with_columns(pl.col("session").dt.offset_by("1d").alias("next_day"))
         .sort("entity_id", "session")
@@ -83,14 +120,6 @@ def total_return_index(
         "session",
         pl.when(base > 0).then(pl.col("close_adj") / base).alias("tr_index"),
     )
-
-
-def _newest_sessions(
-    view: AsOfView, entities: Sequence[str], calendar: TradingCalendar
-) -> pl.DataFrame:
-    """`entity_id` and `newest`, the session of its newest known close."""
-    latest = view.latest(entities, ["close"])
-    return latest.select("entity_id", _on_or_before(latest["valid_from"], calendar, "newest"))
 
 
 def _factors(
