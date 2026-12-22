@@ -1,0 +1,32 @@
+# pitstore
+
+A point-in-time data store for quant research. Every row carries two clocks: the period it describes and the moment it became known. A question asked "as of" a moment in the past is answered only with what was known then, so a backtest can't see the future by accident.
+
+**Status:** early. The package installs, but there's nothing to query yet.
+
+## Install
+
+You need [uv](https://docs.astral.sh/uv/) 0.13.1 or newer. It fetches Python 3.12 by itself.
+
+```bash
+git clone https://github.com/broiisapro/pitstore.git
+cd pitstore
+uv sync --frozen
+```
+
+Tests need no network and no keys. `.env.example` lists the settings that real data sources will use.
+
+## Checks
+
+```bash
+uv sync --frozen
+uv run ruff check . && uv run ruff format --check .
+uv run mypy pitstore
+uv run pytest -q
+```
+
+CI runs the same four on every pull request, with the tests on Linux x64, Linux ARM and macOS ARM.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).
