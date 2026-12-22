@@ -1,12 +1,15 @@
 """When each source's data counts as known, checked against times worked out by hand."""
 
+import tomllib
 from datetime import UTC, date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
 from pitstore.errors import NaiveTime, PolicyError
-from pitstore.policies import Policies, known_at_for, new_york_day, to_utc
+from pitstore.policies import Policies, config_file, known_at_for, new_york_day, to_utc
+
+ROOT = Path(__file__).parents[2]
 
 
 def utc(*parts: int) -> datetime:
@@ -153,3 +156,13 @@ def test_a_broken_file_is_refused(tmp_path: Path, old: str, new: str) -> None:
     path.write_text(GOOD.replace(old, new))
     with pytest.raises(PolicyError):
         Policies.load(path)
+
+
+def test_every_settings_file_is_found_and_goes_into_the_wheel() -> None:
+    build = tomllib.loads((ROOT / "pyproject.toml").read_text())["tool"]["hatch"]["build"]
+    packaged = build["targets"]["wheel"]["force-include"]
+    for name in ("policies.yaml", "universe_us_large.yaml"):
+        assert config_file(name).read_text() == (ROOT / "configs" / name).read_text()
+        assert packaged[f"configs/{name}"] == f"pitstore/{name}"
+    with pytest.raises(FileNotFoundError, match=r"nothing\.yaml"):
+        config_file("nothing.yaml")

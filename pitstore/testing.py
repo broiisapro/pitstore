@@ -11,7 +11,7 @@ import polars as pl
 import pyarrow as pa
 
 from pitstore.errors import UnknownField
-from pitstore.interfaces import ACTION_COLUMNS, VIEW_COLUMNS
+from pitstore.interfaces import ACTION_COLUMNS, VIEW_COLUMNS, as_names
 from pitstore.layout import make_ingest_id
 from pitstore.model import SCHEMA, UNIVERSES, group_of, validate
 from pitstore.parquet import rows_digest
@@ -94,11 +94,10 @@ class MemoryView:
         return sorted(found)
 
     def _rows(self, entities: Sequence[str], fields: Sequence[str]) -> list[Row]:
-        for field in fields:
+        chosen, asked = as_names(entities), as_names(fields)
+        for field in asked:
             group_of(field)
-        return [
-            row for row in self._known if row["entity_id"] in entities and row["field"] in fields
-        ]
+        return [row for row in self._known if row["entity_id"] in chosen and row["field"] in asked]
 
 
 def _newness(row: Row) -> tuple[date, datetime, str]:

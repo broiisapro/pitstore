@@ -12,6 +12,7 @@ import polars as pl
 import pyarrow as pa
 import pyarrow.dataset as ds
 
+from pitstore.errors import NotAList
 from pitstore.manifest import Manifest
 
 VIEW_COLUMNS: Mapping[str, pl.DataType] = {
@@ -32,6 +33,13 @@ ACTION_COLUMNS: Mapping[str, pl.DataType] = {
     "known_at": pl.Datetime("us", "UTC"),
 }
 """Columns of `AsOfView.actions`."""
+
+
+def as_names(names: Iterable[str]) -> list[str]:
+    """The different names, sorted. A single string is refused."""
+    if isinstance(names, str):
+        raise NotAList(f"{names!r} is one string; put it in a list")
+    return sorted(set(names))
 
 
 class Storage(Protocol):

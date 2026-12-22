@@ -1,7 +1,7 @@
 """What counts as a row, and what is refused."""
 
 import math
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import pyarrow as pa
@@ -111,8 +111,43 @@ def test_unknown_field() -> None:
 
 def test_known_before_it_happened() -> None:
     # Midnight at the start of 16 January in New York is 05:00 UTC.
-    validate(table({"known_at": datetime(2018, 1, 16, 5, tzinfo=UTC)}))
-    refused(table({"known_at": datetime(2018, 1, 16, 4, 59, tzinfo=UTC)}), "before valid_from")
+    shares = {"field": "shares_outstanding", "valid_to": None}
+    validate(table(shares | {"known_at": datetime(2018, 1, 16, 5, tzinfo=UTC)}))
+    refused(
+        table(shares | {"known_at": datetime(2018, 1, 16, 4, 59, tzinfo=UTC)}), "before valid_from"
+    )
+
+
+@pytest.mark.parametrize("field", ["close", "volume"])
+def test_prices_known_before_they_are_published(field: str) -> None:
+    # 18:00 in New York is 23:00 UTC in January and 22:00 in July.
+    for day, hour in ((date(2018, 1, 16), 23), (date(2018, 7, 16), 22)):
+        price = {"field": field, "valid_from": day, "valid_to": None}
+        published = datetime(day.year, day.month, day.day, hour, tzinfo=UTC)
+        validate(table(price | {"known_at": published}))
+        validate(table(price | {"known_at": published + timedelta(days=30)}))
+        for early in (timedelta(microseconds=1), timedelta(hours=12)):
+            refused(table(price | {"known_at": published - early}), "before 18:00")
+
+
+def test_exchange_rates_known_before_they_are_published() -> None:
+    rate = {"entity_id": "USDCAD", "field": "fx_usdcad", "source": "boc"}
+    rate |= {"ingest_id": "000001-boc-0a1b2c3d"}
+    validate(table(rate | {"known_at": datetime(2018, 1, 16, 21, 30, tzinfo=UTC)}))
+    refused(table(rate | {"known_at": datetime(2018, 1, 16, 21, 29, tzinfo=UTC)}), "before 16:30")
+
+
+@pytest.mark.parametrize(
+    ("field", "end"), [("net_income_fy", date(2019, 1, 1)), ("net_income_q", date(2018, 4, 1))]
+)
+def test_income_known_before_its_period_is_over(field: str, end: date) -> None:
+    income = {"field": field, "valid_from": date(2018, 1, 1), "valid_to": end}
+    # Midnight in New York is 05:00 UTC in winter and 04:00 on 1 April.
+    over = datetime(end.year, end.month, end.day, 5 if end.month == 1 else 4, tzinfo=UTC)
+    validate(table(income | {"known_at": over}))
+    refused(table(income | {"known_at": over - timedelta(minutes=1)}), "before valid_to")
+    refused(table(income | {"known_at": datetime(2018, 2, 1, tzinfo=UTC)}), "before valid_to")
+    refused(table(income | {"known_at": over, "valid_to": None}), "no valid_to")
 
 
 def test_actions_and_memberships_may_be_announced_early() -> None:
