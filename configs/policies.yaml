@@ -1,0 +1,38 @@
+# When each source's data counts as known.
+#
+# For every source and group:
+#   zone         an IANA time zone, or "exchange" for the zone of the row's exchange
+#   time         time of day in that zone, used when only the day is known
+#   moment       true if the source can say the exact moment; without a zone of its own
+#                it's read in `zone`
+#   may_precede  whether a row may be known before the first day it describes
+#
+# A clock time that happens twice (autumn) or never (spring) takes the later reading:
+# too late only hides data for an hour, too early would show the future.
+# Times need quotes, or YAML reads them as numbers.
+
+exchanges:
+  XNYS: America/New_York
+  XTSE: America/Toronto
+
+sources:
+  synthetic:
+    price: {zone: exchange, time: "18:00", may_precede: false}
+    fundamental: {zone: America/New_York, moment: true, may_precede: false}
+    fx: {zone: America/New_York, time: "16:30", may_precede: false}
+    events: {zone: America/New_York, moment: true, may_precede: true}
+    membership: {zone: America/New_York, moment: true, may_precede: true}
+
+  tiingo:
+    price: {zone: exchange, time: "18:00", may_precede: false}
+    # Tiingo gives no announcement date, so an action is known when its ex-date opens.
+    events: {zone: exchange, time: "09:30", may_precede: true}
+    membership: {zone: America/New_York, moment: true, may_precede: true}
+
+  sec:
+    # The acceptance time in the filing's header; without one, the end of the filing date.
+    fundamental: {zone: America/New_York, moment: true, time: "23:59:59", may_precede: false}
+    membership: {zone: America/New_York, moment: true, may_precede: true}
+
+  boc:
+    fx: {zone: America/New_York, time: "16:30", may_precede: false}
