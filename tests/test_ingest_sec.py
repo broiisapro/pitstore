@@ -272,6 +272,18 @@ def test_a_day_after_the_filing_is_a_typing_error() -> None:
     assert company.skipped == {"dated after the filing": 1}
 
 
+def test_income_filed_before_its_period_is_over_is_a_typing_error() -> None:
+    entries = [
+        fact("2019-12-31", 5, A, "2019-12-31", "2019-10-01"),
+        fact("2019-09-30", 6, A, "2019-12-31", "2019-07-01"),
+    ]
+    company = source(made_up({A: "20191231100000"}, NetIncomeLoss=entries), AAA=CIK)
+    table = pa.Table.from_batches(company.fetch(), SOURCE_SCHEMA)
+    validate(table, schema=SOURCE_SCHEMA)
+    assert table["value"].to_pylist() == [6]
+    assert company.skipped == {"dated after the filing": 1}
+
+
 def test_equity_with_minorities_only_fills_gaps() -> None:
     both = "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"
     sec = made_up(

@@ -74,8 +74,9 @@ class _Fact:
     rank: int
 
     @property
-    def last_day(self) -> date:
-        return self.valid_to - _DAY if self.valid_to else self.valid_from
+    def complete(self) -> date:
+        """The first day it can be reported: the day of a balance, or the day after a period."""
+        return self.valid_to or self.valid_from
 
 
 class SecFundamentals:
@@ -220,7 +221,7 @@ class SecFundamentals:
             lambda: defaultdict(list)
         )
         for fact in facts:
-            if fact.last_day > new_york_day(known_at[fact.accession]):
+            if fact.complete > new_york_day(known_at[fact.accession]):
                 self._skipped["dated after the filing"] += 1
                 continue
             periods[fact.field, fact.valid_from][fact.accession].append(fact)

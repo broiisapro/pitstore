@@ -57,7 +57,7 @@ The SEC wants a name and an email address with every request. They're read from 
 - **Twelve months that aren't a fiscal year** look the same as one. A company that reports the last twelve months every quarter gets those in `net_income_fy`.
 - **Share counts come from the cover page.** Without one, only the newest count in a filing is used, because reports after a split repeat old counts in new shares. A company with several classes of shares may have no count at all.
 - **Only US dollars.** Figures in other currencies are left out and counted, since a row doesn't say its currency.
-- **Typing errors are left out and counted**: periods that end after the filing, and two values for one period in the same filing.
+- **Typing errors are left out and counted**: periods that were not over when the report was filed, and two values for one period in the same filing.
 
 ## How requests are made
 
