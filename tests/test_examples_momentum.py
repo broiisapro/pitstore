@@ -1,5 +1,6 @@
 """The momentum study gives one file per snapshot, and forgets nobody who was delisted."""
 
+import hashlib
 import importlib.util
 import subprocess
 import sys
@@ -18,6 +19,7 @@ from pitstore.synthetic import events, generate
 
 STUDY = Path(__file__).parents[1] / "examples" / "momentum_study.py"
 MARKET = {"seed": 7, "entities": 40, "years": 3}
+GOLDEN = "4692aeaff27c925dc4dcaf2ca85d92fe63360d6953727e18bb7a0e65e937b30f"
 
 
 @pytest.fixture(scope="module")
@@ -71,6 +73,12 @@ def test_twice_from_one_id_gives_the_same_files(store: tuple[Path, str], tmp_pat
     assert "nothing about real markets" in summary
     assert "a day later" in summary
     assert summary in printed[0][0]
+
+
+def test_the_golden_hash(study: ModuleType, result: Any) -> None:
+    """The same file on every machine. It changes with the synthetic data and the study."""
+    content = study.files(result)["study.csv"]
+    assert hashlib.sha256(content).hexdigest() == GOLDEN
 
 
 def test_the_table(result: Any) -> None:
