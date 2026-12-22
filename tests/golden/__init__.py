@@ -1,8 +1,9 @@
 """Hashes that must be the same on every machine, and the rows they come from.
 
-A different hash means that every existing snapshot id would change. That's only right
-after a deliberate change of the file format or a new PyArrow, whose version is written
-into each file. Then renew the hashes, commit them, and say so in the release notes:
+`file` and `snapshot`: a different hash means that every existing snapshot id would change.
+That's only right after a deliberate change of the file format or a new PyArrow, whose
+version is written into each file. `rows` only changes with the way rows are hashed, and
+`synthetic` with the generator. Then renew the hashes, commit them, and say so in the release notes:
 
     uv run python -m tests.golden
 """
@@ -18,6 +19,7 @@ from pitstore.layout import data_path, make_ingest_id
 from pitstore.manifest import FileEntry, Manifest
 from pitstore.model import SCHEMA
 from pitstore.parquet import rows_digest, write_table
+from pitstore.synthetic import generate
 
 HASHES = Path(__file__).with_name("hashes.json")
 ROWS = 150_000
@@ -56,7 +58,12 @@ def compute() -> dict[str, str]:
     path = data_path("facts", "price", 2018, make_ingest_id(1, "synthetic", digest))
     file_hash = hashlib.sha256(content).hexdigest()
     manifest = Manifest([FileEntry(path, file_hash, table.num_rows)])
-    return {"file": file_hash, "rows": digest, "snapshot": manifest.snapshot_id}
+    return {
+        "file": file_hash,
+        "rows": digest,
+        "snapshot": manifest.snapshot_id,
+        "synthetic": rows_digest(generate(7, 20, 3)),
+    }
 
 
 def expected() -> dict[str, str]:
