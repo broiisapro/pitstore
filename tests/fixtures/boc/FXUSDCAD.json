@@ -1,0 +1,166 @@
+{
+    "terms": {
+        "url": "https://www.bankofcanada.ca/terms/"
+    },
+    "seriesDetail": {
+        "FXUSDCAD": {
+            "label": "USD/CAD",
+            "description": "Daily average exchange rate of the US dollar in Canadian dollars.",
+            "dimension": {
+                "key": "d",
+                "name": "Date"
+            },
+            "dateFormat": "daily",
+            "metadata": {
+                "unit": "Canadian dollars per US dollar",
+                "frequency": "Business daily"
+            }
+        }
+    },
+    "observations": [
+        {
+            "d": "2024-03-04",
+            "FXUSDCAD": {
+                "v": "1.3572"
+            }
+        },
+        {
+            "d": "2024-03-05",
+            "FXUSDCAD": {
+                "v": "1.3582"
+            }
+        },
+        {
+            "d": "2024-03-06",
+            "FXUSDCAD": {
+                "v": "1.3528"
+            }
+        },
+        {
+            "d": "2024-03-07",
+            "FXUSDCAD": {
+                "v": "1.3474"
+            }
+        },
+        {
+            "d": "2024-03-08",
+            "FXUSDCAD": {
+                "v": "1.3471"
+            }
+        },
+        {
+            "d": "2024-03-11",
+            "FXUSDCAD": {
+                "v": "1.3491"
+            }
+        },
+        {
+            "d": "2024-03-12",
+            "FXUSDCAD": {
+                "v": "1.3499"
+            }
+        },
+        {
+            "d": "2024-03-13",
+            "FXUSDCAD": {
+                "v": "1.3472"
+            }
+        },
+        {
+            "d": "2024-03-14",
+            "FXUSDCAD": {
+                "v": "1.3512"
+            }
+        },
+        {
+            "d": "2024-03-15",
+            "FXUSDCAD": {
+                "v": "1.3533"
+            }
+        },
+        {
+            "d": "2024-03-18",
+            "FXUSDCAD": {
+                "v": "1.3541"
+            }
+        },
+        {
+            "d": "2024-03-19",
+            "FXUSDCAD": {
+                "v": "1.3581"
+            }
+        },
+        {
+            "d": "2024-03-20",
+            "FXUSDCAD": {
+                "v": "1.3559"
+            }
+        },
+        {
+            "d": "2024-03-21",
+            "FXUSDCAD": {
+                "v": "1.3525"
+            }
+        },
+        {
+            "d": "2024-03-22",
+            "FXUSDCAD": {
+                "v": "1.3593"
+            }
+        },
+        {
+            "d": "2024-03-25",
+            "FXUSDCAD": {
+                "v": "1.3583"
+            }
+        },
+        {
+            "d": "2024-03-26",
+            "FXUSDCAD": {
+                "v": "1.3572"
+            }
+        },
+        {
+            "d": "2024-03-27",
+            "FXUSDCAD": {
+                "v": "1.3587"
+            }
+        },
+        {
+            "d": "2024-03-28",
+            "FXUSDCAD": {
+                "v": "1.3550"
+            }
+        },
+        {
+            "d": "2024-04-01",
+            "FXUSDCAD": {
+                "v": "1.3574"
+            }
+        },
+        {
+            "d": "2024-04-02",
+            "FXUSDCAD": {
+                "v": "1.3572"
+            }
+        },
+        {
+            "d": "2024-04-03",
+            "FXUSDCAD": {
+                "v": "1.3537"
+            }
+        },
+        {
+            "d": "2024-04-04",
+            "FXUSDCAD": {
+                "v": "1.3504"
+            }
+        },
+        {
+            "d": "2024-04-05",
+            "FXUSDCAD": {
+                "v": "1.3598"
+            }
+        }
+    ]
+}
