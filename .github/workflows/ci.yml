@@ -74,12 +74,39 @@ jobs:
       - run: uv sync --frozen
       - run: uv run --frozen pytest -q
 
+  # An installed wheel has no `configs/` beside it, so its settings must be inside.
+  wheel:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv build --wheel --out-dir "$RUNNER_TEMP/wheel"
+      - name: Read the settings from the installed wheel
+        working-directory: ${{ runner.temp }}
+        run: |
+          uv run --no-project --isolated --python 3.12 --with wheel/*.whl python -I -c "
+          import yaml
+          from pitstore.policies import Policies, config_file
+          assert list(Policies.default().pairs())
+          found = config_file('universe_us_large.yaml')
+          assert 'site-packages' in str(found), found
+          print(len(yaml.safe_load(found.read_text())['companies']), 'companies in', found)
+          "
+
   # The one check that branch protection asks for. GitHub counts a skipped job as
   # passed, so this one always runs and looks at every result itself. It is red on
   # a draft, where the other jobs are skipped.
   required:
     if: always()
-    needs: [lint, types, tests]
+    needs: [lint, types, tests, wheel]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

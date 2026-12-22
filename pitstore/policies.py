@@ -19,6 +19,16 @@ NEW_YORK = ZoneInfo("America/New_York")
 _TIME = re.compile(r"([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?")
 
 
+def config_file(name: str) -> Traversable:
+    """A settings file that comes with pitstore: from the installed package, or from `configs/`
+    in a clone."""
+    for folder in (files("pitstore"), Path(__file__).parents[1] / "configs"):
+        found = folder.joinpath(name)
+        if found.is_file():
+            return found
+    raise FileNotFoundError(f"pitstore has no settings file {name}")
+
+
 def to_utc(moment: str | datetime) -> datetime:
     """Read an `asof`: ISO 8601 or a datetime, refused without a time zone."""
     parsed = datetime.fromisoformat(moment) if isinstance(moment, str) else moment
@@ -60,10 +70,7 @@ class Policies:
     @cache
     def default() -> "Policies":
         """The rules this package came with."""
-        packaged = files("pitstore").joinpath("policies.yaml")
-        if packaged.is_file():
-            return Policies.load(packaged)
-        return Policies.load(Path(__file__).parents[1] / "configs" / "policies.yaml")
+        return Policies.load(config_file("policies.yaml"))
 
     @staticmethod
     def load(path: Path | Traversable) -> "Policies":
@@ -94,6 +101,15 @@ class Policies:
         zones = [zone] if zone else self._exchanges.values()
         midnight = datetime.combine(day, time())
         return min(midnight.replace(tzinfo=each).astimezone(UTC) for each in zones)
+
+    def earliest(self, source: str, group: str, day: date) -> datetime:
+        """The first moment a value about `day` can be known, in UTC: the time of day when the
+        rule fixes one, otherwise the start of the day."""
+        rule = self.rule(source, group)
+        if rule.time is None or rule.moment:
+            return self.start_of_day(source, group, day)
+        zones = [rule.zone] if rule.zone else self._exchanges.values()
+        return min(_latest_reading(datetime.combine(day, rule.time), zone) for zone in zones)
 
     def known_at(
         self,
