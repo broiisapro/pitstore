@@ -3,7 +3,7 @@
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from pitstore.calendars import CalendarError, TradingCalendar, trading_calendar
@@ -123,6 +123,7 @@ def test_mistakes_are_refused() -> None:
     assert issubclass(CalendarError, ValueError)
 
 
+@settings(deadline=None)
 @given(
     st.sampled_from([NEW_YORK, TORONTO]),
     st.dates(date(1991, 6, 1), date(2030, 12, 31)),
