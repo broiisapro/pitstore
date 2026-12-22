@@ -208,6 +208,30 @@ def test_stops_at_the_limit_and_carries_on_later(tmp_path: Path, refusal: httpx.
     assert {row["entity_id"] for row in table} == set(tickers)
 
 
+def test_without_an_end_the_message_says_how_to_carry_on_tomorrow(tmp_path: Path) -> None:
+    tickers = ("AAA", "BBB", "CCC")
+    first, second = date(2024, 3, 12), date(2024, 3, 13)
+    with pytest.raises(LimitReached) as caught:
+        rows(source(Tiingo(allowed=2), tmp_path, *tickers, end=None, today=first))
+    message = str(caught.value)
+    assert "tomorrow" not in message
+    assert "--end 2024-03-11" in message
+
+    same_day = Tiingo(allowed=0)
+    with pytest.raises(LimitReached):
+        rows(source(same_day, tmp_path, *tickers, end=None, today=first))
+    assert same_day.tickers == ["CCC"]
+    next_day = Tiingo()
+    rows(source(next_day, tmp_path, *tickers, end=date(2024, 3, 11), today=second))
+    assert next_day.tickers == ["CCC"]
+
+
+def test_with_an_end_the_same_command_works_tomorrow(tmp_path: Path) -> None:
+    with pytest.raises(LimitReached, match="or tomorrow, and it carries on") as caught:
+        rows(source(Tiingo(allowed=0), tmp_path, end=END))
+    assert "--end" not in str(caught.value)
+
+
 def test_what_was_kept_is_only_for_the_same_range(tmp_path: Path) -> None:
     rows(source(Tiingo(), tmp_path))
     longer = Tiingo()

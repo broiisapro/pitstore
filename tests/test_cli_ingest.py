@@ -110,7 +110,7 @@ def test_the_list_of_large_companies(tmp_path: Path) -> None:
         for n, ticker in enumerate(["AAA", "BBB"])
     )
     Path("list.yaml").write_text(
-        f"name: us_large\nmembers_from: 2000-01-01\ncompanies:\n{companies}\n"
+        f"name: us_large\nmembers_from: 2011-02-03\ncompanies:\n{companies}\n"
     )
     result = pitstore(
         "pitstore ingest tiingo --universe list.yaml --start 2024-03-06 --end 2024-03-11"
@@ -121,7 +121,11 @@ def test_the_list_of_large_companies(tmp_path: Path) -> None:
     pitstore("pitstore build --root ./store")
     report = pitstore("pitstore qa --root ./store")
     assert report.exit_code == 0
-    assert "caveat: us_large" in report.stdout
+    (caveat,) = (line for line in report.stdout.splitlines() if line.startswith("caveat: us_large"))
+    assert "survivorship bias" in caveat
+    # What is true of the list that was used, and nothing about the one that comes with pitstore.
+    assert "since 2011-02-03" in caveat
+    assert "2026" not in caveat
 
 
 def test_a_variable_that_is_set_wins_over_the_file(internet: Internet) -> None:
