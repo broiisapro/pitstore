@@ -11,7 +11,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from pitstore.errors import UnknownField
+from pitstore.errors import NotAList, UnknownField
 from pitstore.interfaces import VIEW_COLUMNS
 from pitstore.model import SCHEMA
 from pitstore.synthetic import events, generate
@@ -71,9 +71,9 @@ def test_empty_answers_and_mistakes(tmp_path: Path) -> None:
     assert dict(empty.schema) == dict(VIEW_COLUMNS)
     with pytest.raises(UnknownField):
         seen.history(["AAA"], ["clsoe"], Q1, Q3)
-    with pytest.raises(TypeError, match=r"\['AAA'\]"):
+    with pytest.raises(NotAList):
         seen.history("AAA", ["book_equity"], Q1, Q3)
-    with pytest.raises(TypeError, match=r"\['book_equity'\]"):
+    with pytest.raises(NotAList):
         seen.history(["AAA"], "book_equity", Q1, Q3)
 
 

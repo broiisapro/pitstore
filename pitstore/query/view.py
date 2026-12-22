@@ -5,7 +5,7 @@ first. The ORDER BY of that numbering is the whole as-of rule. `pitstore.testing
 gives the same answers with plain loops, and the tests compare the two.
 """
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from datetime import date, datetime
 from typing import Any, Protocol
 
@@ -16,7 +16,7 @@ import pyarrow.compute as pc
 import pyarrow.dataset as ds
 
 from pitstore.errors import UnknownField
-from pitstore.interfaces import ACTION_COLUMNS, VIEW_COLUMNS
+from pitstore.interfaces import ACTION_COLUMNS, VIEW_COLUMNS, as_names
 from pitstore.model import FIELDS, UNIVERSES, Group, group_of
 from pitstore.policies import new_york_day, to_utc
 
@@ -159,17 +159,15 @@ class SnapshotView:
 
         None for `entities` means all of them.
         """
-        for names in (entities, fields):
-            if isinstance(names, str):
-                raise TypeError(f"expected a list like [{names!r}], not the string {names!r}")
-        by_group: dict[Group, set[str]] = {}
-        for field in fields:
-            by_group.setdefault(group_of(field), set()).add(field)
+        by_group: dict[Group, list[str]] = {}
+        for field in as_names(fields):
+            by_group.setdefault(group_of(field), []).append(field)
+        chosen = None if entities is None else as_names(entities)
         answers = [pl.DataFrame(schema=dict(columns))]
         for group, in_group in by_group.items():
             wanted = _among("field", in_group)
-            if entities is not None:
-                wanted &= _among("entity_id", entities)
+            if chosen is not None:
+                wanted &= _among("entity_id", chosen)
             rows = self._storage.dataset(self._snapshot_id, *group).filter(wanted)
             # A cursor has its own tables, so views can share a connection.
             with self._connection.cursor() as cursor:
@@ -183,6 +181,6 @@ class SnapshotView:
         return pl.concat(answers).sort(order)
 
 
-def _among(column: str, names: Iterable[str]) -> pc.Expression:
+def _among(column: str, names: Sequence[str]) -> pc.Expression:
     """The type is given because an empty list has none of its own."""
-    return pc.field(column).isin(pa.array(sorted(set(names)), pa.string()))
+    return pc.field(column).isin(pa.array(names, pa.string()))
