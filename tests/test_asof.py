@@ -199,6 +199,16 @@ def test_mistakes_are_refused(view: View) -> None:
         view(datetime(2018, 6, 1))  # noqa: DTZ001
 
 
+def test_a_single_string_is_not_a_list(view: View) -> None:
+    seen = view(at(6, 1), row(Q1, at(5, 1), 1.0))
+    with pytest.raises(TypeError, match=r"\['AAA'\]"):
+        seen.latest("AAA", ["book_equity"])
+    with pytest.raises(TypeError, match=r"\['book_equity'\]"):
+        seen.latest(["AAA"], "book_equity")
+    with pytest.raises(TypeError, match=r"\['AAA'\]"):
+        seen.actions("AAA")
+
+
 @given(questions())
 def test_property_no_known_at_after_asof(question: tuple[pa.Table, datetime]) -> None:
     rows, asof = question
