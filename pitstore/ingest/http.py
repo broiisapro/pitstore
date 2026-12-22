@@ -1,7 +1,7 @@
 """One careful HTTP client for every source: time limits, retries and a rate limit."""
 
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Container, Mapping
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 
@@ -43,7 +43,8 @@ class HttpClient:
 
     Timeouts, broken connections, 429 and 5xx are tried again after 1, 2, 4... seconds, or
     after as long as the server asks. Any other refusal is final. Tries count towards the
-    rate limit. Errors name neither headers nor the query, which may hold a key.
+    rate limit. A status in `final` isn't tried again. Errors name neither headers nor the
+    query, which may hold a key.
     """
 
     def __init__(
@@ -52,6 +53,7 @@ class HttpClient:
         per_second: float,
         headers: Mapping[str, str] | None = None,
         attempts: int = 4,
+        final: Container[int] = (),
         transport: httpx.BaseTransport | None = None,
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
@@ -63,6 +65,7 @@ class HttpClient:
         )
         self._pause = 1 / per_second
         self._attempts = attempts
+        self._final = final
         self._sleep = sleep
         self._clock = clock
         self._next = clock()
@@ -99,7 +102,8 @@ class HttpClient:
         if status == httpx.codes.OK:
             return response.content
         message = f"{url} answered {status} {response.reason_phrase}".rstrip()
-        if status != httpx.codes.TOO_MANY_REQUESTS and status < 500:
+        temporary = status == httpx.codes.TOO_MANY_REQUESTS or status >= 500
+        if not temporary or status in self._final:
             raise FetchError(message, status=status)
         pause = _retry_after(response)
         if pause is not None and pause > LONGEST_WAIT:

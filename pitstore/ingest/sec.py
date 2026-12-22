@@ -21,6 +21,7 @@ import pyarrow as pa
 
 from pitstore.errors import PitstoreError
 from pitstore.ingest.http import FetchError, HttpClient, InvalidResponse
+from pitstore.ingest.universe import Universe
 from pitstore.model import SOURCE_SCHEMA
 from pitstore.policies import known_at_for, new_york_day
 
@@ -83,7 +84,8 @@ class SecFundamentals:
     """Figures of `companies`, given as ticker and 10-digit SEC number (CIK).
 
     A figure becomes a row when a filing gives it first and again whenever a later filing
-    gives another value. The downloads happen once, when something first needs them.
+    gives another value. With a `universe`, its members are rows too. The downloads happen
+    once, when something first needs them.
     """
 
     name = "sec"
@@ -92,6 +94,7 @@ class SecFundamentals:
         self,
         companies: Mapping[str, str],
         *,
+        universe: Universe | None = None,
         http: HttpClient | None = None,
         transport: httpx.BaseTransport | None = None,
     ) -> None:
@@ -99,6 +102,7 @@ class SecFundamentals:
             if not re.fullmatch(r"\d{10}", cik):
                 raise ValueError(f"the SEC number of {ticker} must have 10 digits, not {cik!r}")
         self._companies = dict(companies)
+        self._universe = universe
         self._http = http or HttpClient(
             per_second=PER_SECOND, headers={"User-Agent": _user_agent()}, transport=transport
         )
@@ -107,13 +111,15 @@ class SecFundamentals:
         self._without_acceptance: set[str] = set()
 
     def fetch(self) -> Iterator[pa.RecordBatch]:
-        """One batch for each company."""
+        """One batch for each company, and one for the members of the universe."""
         for rows in self._rows:
             yield pa.RecordBatch.from_pylist(rows, SOURCE_SCHEMA)
+        if self._universe:
+            yield self._universe.members(self.name)
 
     def raw(self) -> dict[str, bytes]:
         _ = self._rows
-        return dict(self._raw)
+        return self._raw | (self._universe.raw() if self._universe else {})
 
     @property
     def skipped(self) -> dict[str, int]:
