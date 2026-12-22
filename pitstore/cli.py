@@ -10,6 +10,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Annotated, Any
 
+import duckdb
 import pyarrow as pa
 import typer
 from typer.core import TyperGroup
@@ -27,7 +28,10 @@ from pitstore.ingest.sec import MissingUserAgent
 from pitstore.ingest.tiingo import MissingKey
 from pitstore.interfaces import Source
 from pitstore.model import SOURCE_SCHEMA
+from pitstore.policies import to_utc
+from pitstore.repro import UnknownFormat, to_csv, to_file
 from pitstore.storage import Store, open_storage
+from pitstore.store import PitStore
 
 _WRONG_USAGE = (
     AmbiguousSnapshot,
@@ -37,6 +41,7 @@ _WRONG_USAGE = (
     NaiveTime,
     SnapshotNotFound,
     UnknownField,
+    UnknownFormat,
 )
 _FROM_ENV_FILE = ("SEC_USER_AGENT", "TIINGO_API_KEY")
 _KEPT_SETTINGS = ("tickers", "start", "end")
@@ -54,6 +59,12 @@ class _Commands(TyperGroup):
         except (PitstoreError, OSError) as error:
             typer.echo(f"error: {error}", err=True)
             raise typer.Exit(2 if isinstance(error, _WRONG_USAGE) else 1) from error
+        except (
+            duckdb.Error,
+            pa.ArrowException,
+        ) as error:  # queries open files without hashing them first
+            typer.echo(f"error: {error}\n`pitstore snapshot verify` names damaged files", err=True)
+            raise typer.Exit(1) from error
 
 
 app = typer.Typer(
@@ -227,3 +238,54 @@ def quality(root: Root, chosen: Snapshot = None) -> None:
         typer.echo(line)
     if not report.ok:
         raise typer.Exit(1)
+
+
+@app.command()
+def query(
+    root: Root,
+    fields: Annotated[str, typer.Option(help="Stored fields and features: close_adj,ret_21d.")],
+    asof: Annotated[str, typer.Option(help="The moment, such as 2018-06-29T22:00:00Z.")],
+    universe: Annotated[str | None, typer.Option(help="Ask about its members at that moment.")] = (
+        None
+    ),
+    entities: Annotated[str | None, typer.Option(help="Or name them: SYN000001,SYN000002.")] = None,
+    lookback: Annotated[
+        int | None, typer.Option(min=0, help="Leave out values older than this many days.")
+    ] = None,
+    chosen: Snapshot = None,
+    out: Annotated[
+        str | None, typer.Option(help="A .parquet or .csv file.  [default: print as CSV]")
+    ] = None,
+) -> None:
+    """Answer a question with what was known at a moment."""
+    if (universe is None) == (entities is None):
+        raise typer.BadParameter("name either --universe or --entities")
+    try:
+        moment = to_utc(asof)
+    except NaiveTime:
+        raise
+    except ValueError as error:
+        raise typer.BadParameter(str(error), param_hint="--asof") from error
+    _open(root)
+    store = PitStore(root)
+    snapshot_id = store.resolve(chosen)
+    result = store.features(
+        fields=_names(fields, "--fields"),
+        asof=moment,
+        universe=universe,
+        entities=None if entities is None else _names(entities, "--entities"),
+        snapshot=snapshot_id,
+        lookback=lookback,
+    )
+    if out is None:
+        typer.echo(to_csv(result), nl=False)
+    else:
+        Path(out).write_bytes(to_file(result, out))
+    typer.echo(f"{result.height} rows from snapshot {snapshot_id}", err=True)
+
+
+def _names(text: str, option: str) -> list[str]:
+    names = [name.strip() for name in text.split(",") if name.strip()]
+    if not names:
+        raise typer.BadParameter("name at least one", param_hint=option)
+    return names

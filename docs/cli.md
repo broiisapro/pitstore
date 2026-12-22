@@ -21,11 +21,33 @@ The third line prints `verified`, and the last one a [report](#quality-report).
 | `snapshot list` | Lists the snapshots in alphabetical order | One id per line, with `newest` after the last one built |
 | `snapshot show` | Shows what a snapshot holds | A line with the totals, then the SHA-256, rows and path of every file |
 | `snapshot verify` | Reads every file and compares its SHA-256 | `verified`, or one line per problem |
+| `query` | Answers a [question](#questions) with what was known at a moment | The answer as CSV, unless `--out` names a file |
 | `qa` | Checks every row of a snapshot | The [report](#quality-report) |
 
-Every command needs `--root`, the folder of the store. `ingest` makes the folder if it isn't there. `show` and `verify` take `--id` with a snapshot id or its first 8 or more characters, and use the newest snapshot without it. `qa` calls the same option `--snapshot`.
+Every command needs `--root`, the folder of the store. `ingest` makes the folder if it isn't there. `show` and `verify` take `--id` with a snapshot id or its first 8 or more characters, and use the newest snapshot without it. `query` and `qa` call the same option `--snapshot`.
 
 Ingesting the same rows again changes nothing and prints the first id.
+
+## Questions
+
+```bash
+uv run pitstore query --root ./store --universe synth_all --fields close_adj,ret_21d,book_to_market --asof 2018-06-29T22:00:00Z --out answer.parquet
+```
+
+There is one row per entity, sorted, and one column per field. What wasn't known is empty. [Queries](queries.md) explains the answers.
+
+| Option | Meaning |
+|---|---|
+| `--universe` or `--entities` | Who to ask about: a universe's members at that moment, or names like `SYN000001,SYN000002` |
+| `--fields` | Stored fields and [features](features.md), in the order you want them |
+| `--asof` | The moment, with a time zone. `Z` is UTC |
+| `--lookback` | Leaves out values older than this many days |
+| `--snapshot` | The snapshot to ask. Without it, the newest |
+| `--out` | A `.parquet` or `.csv` file, replaced if it's there |
+
+- **Numbers are rounded to 10 significant digits,** printed or saved. Processors can differ in the last bits of a sum, and this way the files are the same everywhere. `PitStore` in Python doesn't round.
+- **The snapshot's full id goes to standard error.** Keep it with the answer to get the same one later.
+- **Files aren't hashed for each question.** Run `snapshot verify` if they may have been touched.
 
 ## Real data
 
