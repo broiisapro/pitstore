@@ -18,7 +18,7 @@ cd pitstore
 uv sync --frozen
 ```
 
-Tests need no network and no keys. `.env.example` lists the settings that real data sources will use.
+Tests need no network and no keys. `.env.example` lists the settings that the SEC and Tiingo sources use. [Real data](docs/cli.md#real-data) shows how to use them.
 
 ## Checks
 
