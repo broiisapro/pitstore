@@ -1,0 +1,30 @@
+# What a momentum strategy could have looked at on the last trading day of each month of
+# 2018. Use it with synthetic data:
+#
+#   pitstore ingest synthetic --seed 7 --entities 200 --years 15 --root ./store
+#   pitstore build --root ./store
+#   pitstore repro --root ./store --snapshot <id> --query examples/momentum_query.yaml --out result
+#
+# A close is known at 18:00 in New York. That's 23:00 UTC in winter and 22:00 in summer, so
+# 23:00 is late enough all year.
+
+universe: synth_all
+
+fields:
+  - ret_252d_skip21 # a year's return without its last month
+  - vol_63d
+  - mkt_cap
+
+asof:
+  - 2018-01-31T23:00:00Z
+  - 2018-02-28T23:00:00Z
+  - 2018-03-29T23:00:00Z
+  - 2018-04-30T23:00:00Z
+  - 2018-05-31T23:00:00Z
+  - 2018-06-29T23:00:00Z
+  - 2018-07-31T23:00:00Z
+  - 2018-08-31T23:00:00Z
+  - 2018-09-28T23:00:00Z
+  - 2018-10-31T23:00:00Z
+  - 2018-11-30T23:00:00Z
+  - 2018-12-31T23:00:00Z

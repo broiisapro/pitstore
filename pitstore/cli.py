@@ -15,7 +15,7 @@ import pyarrow as pa
 import typer
 from typer.core import TyperGroup
 
-from pitstore import qa, synthetic
+from pitstore import qa, repro, synthetic
 from pitstore.errors import (
     AmbiguousSnapshot,
     NaiveTime,
@@ -29,13 +29,15 @@ from pitstore.ingest.tiingo import MissingKey
 from pitstore.interfaces import Source
 from pitstore.model import SOURCE_SCHEMA
 from pitstore.policies import to_utc
-from pitstore.repro import UnknownFormat, to_csv, to_file
+from pitstore.repro import FolderInUse, InvalidQuery, Query, UnknownFormat, to_csv, to_file
 from pitstore.storage import Store, open_storage
 from pitstore.store import PitStore
 
 _WRONG_USAGE = (
     AmbiguousSnapshot,
+    FolderInUse,
     InvalidOption,
+    InvalidQuery,
     MissingKey,
     MissingUserAgent,
     NaiveTime,
@@ -282,6 +284,23 @@ def query(
     else:
         Path(out).write_bytes(to_file(result, out))
     typer.echo(f"{result.height} rows from snapshot {snapshot_id}", err=True)
+
+
+@app.command("repro")
+def reproduce(
+    root: Root,
+    snapshot_id: Annotated[
+        str, typer.Option("--snapshot", help="A snapshot id or its first 8 or more characters.")
+    ],
+    question: Annotated[
+        Path,
+        typer.Option("--query", exists=True, dir_okay=False, help="A question in a YAML file."),
+    ],
+    out: Annotated[Path, typer.Option(help="The folder for the result.")],
+) -> None:
+    """Answer a question from a file. The same snapshot always gives the same files."""
+    _open(root)
+    repro.save(repro.run(root, snapshot_id, Query.load(question)), out)
 
 
 def _names(text: str, option: str) -> list[str]:

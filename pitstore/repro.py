@@ -1,12 +1,25 @@
-"""Results as files that are the same on every machine."""
+"""Results as files that are the same on every machine, and questions that can be asked again.
+
+`run` answers a `Query` from one snapshot. The files it gives hold no clock time and nothing
+about the machine, so the same question about the same snapshot gives the same bytes.
+"""
 
 import math
-from pathlib import PurePath
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path, PurePath
+from typing import Any
 
 import polars as pl
+import yaml
 
-from pitstore.errors import PitstoreError
+from pitstore.errors import NaiveTime, PitstoreError
 from pitstore.parquet import write_table
+from pitstore.policies import to_utc
+from pitstore.qa import require_intact
+from pitstore.storage import open_storage
+from pitstore.store import PitStore
 
 DIGITS = 10
 """Significant digits in a saved result. Processors can differ in the last bits of a sum."""
@@ -14,6 +27,93 @@ DIGITS = 10
 
 class UnknownFormat(PitstoreError, ValueError):
     """A file name that doesn't say Parquet or CSV."""
+
+
+class InvalidQuery(PitstoreError, ValueError):
+    """A file that isn't a question pitstore can answer."""
+
+
+class FolderInUse(PitstoreError, ValueError):
+    """A folder for results that holds something else as well."""
+
+
+@dataclass(frozen=True)
+class Query:
+    """A question about a `universe` or `entities` at one or more moments.
+
+    Moments and entities are sorted and different; fields keep their order.
+    """
+
+    fields: tuple[str, ...]
+    asof: tuple[datetime, ...]
+    universe: str | None = None
+    entities: tuple[str, ...] | None = None
+    lookback: int | None = None
+
+    @staticmethod
+    def load(path: str | Path) -> "Query":
+        """Read a YAML file with the names above as keys. Any other key is refused."""
+        try:
+            raw = yaml.safe_load(Path(path).read_bytes())
+        except (yaml.YAMLError, ValueError) as error:
+            raise InvalidQuery(f"{path} can't be read: {error}") from error
+        try:
+            return _parse(raw)
+        except InvalidQuery as error:
+            raise InvalidQuery(f"{path}: {error}") from None
+
+    def to_yaml(self) -> str:
+        """The same text for every way to write this question. `load` reads it back."""
+        content: dict[str, Any] = {
+            "universe": self.universe,
+            "entities": None if self.entities is None else list(self.entities),
+            "fields": list(self.fields),
+            "asof": [_text(moment) for moment in self.asof],
+            "lookback": self.lookback,
+        }
+        given = {key: value for key, value in content.items() if value is not None}
+        return yaml.safe_dump(given, sort_keys=False)
+
+
+def run(root: str, snapshot: str, query: Query) -> dict[str, bytes]:
+    """Answer a question from a snapshot, as files by name.
+
+    `result.csv` has one row per moment and entity, `query.yaml` the question and
+    `snapshot.txt` the full id. Raises `DamagedStore` unless every file of the snapshot is
+    what it was when it was built.
+    """
+    storage = open_storage(root)
+    snapshot = storage.resolve(snapshot)
+    require_intact(storage, snapshot)
+    store = PitStore(root)
+    answers = [
+        store.features(
+            fields=query.fields,
+            asof=moment,
+            universe=query.universe,
+            entities=query.entities,
+            snapshot=snapshot,
+            lookback=query.lookback,
+        ).select(pl.lit(_text(moment)).alias("asof"), pl.all())
+        for moment in query.asof
+    ]
+    return {
+        "result.csv": to_csv(pl.concat(answers)).encode(),
+        "query.yaml": query.to_yaml().encode(),
+        "snapshot.txt": f"{snapshot}\n".encode(),
+    }
+
+
+def save(files: Mapping[str, bytes], folder: Path) -> None:
+    """Write files to a folder of their own, over an earlier run's if there was one."""
+    others = (
+        sorted({path.name for path in folder.iterdir()} - set(files)) if folder.is_dir() else []
+    )
+    if others:
+        raise FolderInUse(f"{folder} holds other files, such as {others[0]}; name a new folder")
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, content in files.items():
+        (folder / name).write_bytes(content)
 
 
 def rounded(result: pl.DataFrame) -> pl.DataFrame:
@@ -48,3 +148,56 @@ def _round(value: float | None) -> float | None:
     if value is None or not math.isfinite(value):
         return value
     return float(f"{value:.{DIGITS - 1}e}") + 0.0
+
+
+def _text(moment: datetime) -> str:
+    return moment.isoformat().replace("+00:00", "Z")
+
+
+def _parse(raw: Any) -> Query:
+    if not isinstance(raw, dict):
+        raise InvalidQuery("a query holds names and values, such as asof: 2018-06-29T22:00:00Z")
+    known = {"universe", "entities", "fields", "asof", "lookback"}
+    if unknown := sorted(str(key) for key in raw if key not in known):
+        raise InvalidQuery(f"unknown {', '.join(unknown)}; there are {', '.join(sorted(known))}")
+    universe, lookback = raw.get("universe"), raw.get("lookback")
+    if (universe is None) == (raw.get("entities") is None):
+        raise InvalidQuery("name either universe or entities")
+    if universe is not None and not isinstance(universe, str):
+        raise InvalidQuery(f"universe must be a name, not {universe!r}")
+    if lookback is not None and (type(lookback) is not int or lookback < 0):
+        raise InvalidQuery(f"lookback must be a number of days, not {lookback!r}")
+    return Query(
+        fields=_names(raw, "fields"),
+        asof=_moments(raw.get("asof")),
+        universe=universe,
+        entities=None if universe is not None else tuple(sorted(set(_names(raw, "entities")))),
+        lookback=lookback,
+    )
+
+
+def _names(raw: Mapping[Any, Any], key: str) -> tuple[str, ...]:
+    names = raw.get(key)
+    if not isinstance(names, list) or not names:
+        raise InvalidQuery(f"{key} must be a list of names, not {names!r}")
+    for name in names:
+        if not isinstance(name, str):  # YAML reads ON and NO as true and false
+            raise InvalidQuery(f"{key} holds {name!r}, which isn't text; put the name in quotes")
+    return tuple(dict.fromkeys(names))
+
+
+def _moments(raw: Any) -> tuple[datetime, ...]:
+    listed = raw if isinstance(raw, list) else [raw]
+    moments = set()
+    for moment in listed:
+        if not isinstance(moment, str | datetime):
+            raise InvalidQuery(f"asof must look like 2018-06-29T22:00:00Z, not {moment}")
+        try:
+            moments.add(to_utc(moment))
+        except NaiveTime:
+            raise
+        except ValueError as error:
+            raise InvalidQuery(f"asof must look like 2018-06-29T22:00:00Z: {error}") from error
+    if not moments:
+        raise InvalidQuery("asof must name at least one moment")
+    return tuple(sorted(moments))
