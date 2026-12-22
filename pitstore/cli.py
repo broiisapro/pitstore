@@ -10,7 +10,7 @@ from typing import Annotated, Any
 import typer
 from typer.core import TyperGroup
 
-from pitstore import synthetic
+from pitstore import qa, synthetic
 from pitstore.errors import (
     AmbiguousSnapshot,
     NaiveTime,
@@ -51,12 +51,9 @@ app.add_typer(ingest, name="ingest")
 app.add_typer(snapshot, name="snapshot")
 
 Root = Annotated[str, typer.Option(help="The folder of the store.")]
-SnapshotId = Annotated[
-    str | None,
-    typer.Option(
-        "--id", help="A snapshot id or its first 8 or more characters.  [default: newest]"
-    ),
-]
+_SNAPSHOT_HELP = "A snapshot id or its first 8 or more characters.  [default: newest]"
+SnapshotId = Annotated[str | None, typer.Option("--id", help=_SNAPSHOT_HELP)]
+Snapshot = Annotated[str | None, typer.Option("--snapshot", help=_SNAPSHOT_HELP)]
 
 
 def _open(root: str) -> Store:
@@ -126,3 +123,14 @@ def snapshot_verify(root: Root, chosen: SnapshotId = None) -> None:
     if problems:
         raise typer.Exit(1)
     typer.echo("verified")
+
+
+@app.command("qa")
+def quality(root: Root, chosen: Snapshot = None) -> None:
+    """Report what a snapshot holds. Exits with 1 if a row was known too early."""
+    storage = _open(root)
+    report = qa.check(storage, storage.resolve(chosen))
+    for line in report.lines():
+        typer.echo(line)
+    if not report.ok:
+        raise typer.Exit(1)
