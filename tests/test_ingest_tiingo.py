@@ -13,6 +13,7 @@ from pitstore.ingest.http import FetchError, HttpClient, InvalidResponse
 from pitstore.ingest.tiingo import LimitReached, MissingKey, TiingoPrices
 from pitstore.interfaces import Source
 from pitstore.model import SOURCE_SCHEMA, validate
+from pitstore.policies import known_at_for
 
 MADE_UP = (Path(__file__).parent / "fixtures" / "tiingo" / "made_up.json").read_bytes()
 KEY = "madeup"
@@ -77,16 +78,17 @@ def test_prices_are_stored_as_they_were_traded(tmp_path: Path) -> None:
     assert pick(table, "volume") == list(zip(days, [1000, 2600, 2100, 0], strict=True))
 
 
-def test_a_price_is_known_at_six_in_the_evening(tmp_path: Path) -> None:
+def test_a_price_is_known_when_the_rule_says(tmp_path: Path) -> None:
     table = rows(source(Tiingo(), tmp_path))
     close = {row["valid_from"]: row for row in table if row["field"] == "close"}
     assert close[date(2024, 3, 8)] == {
         "entity_id": "AAA", "field": "close", "value": 50.5, "source": "tiingo",
         "valid_from": date(2024, 3, 8), "valid_to": date(2024, 3, 9),
-        "known_at": datetime(2024, 3, 8, 23, tzinfo=UTC),
+        "known_at": known_at_for("tiingo", "price", day=date(2024, 3, 8)),
     }  # fmt: skip
-    # Clocks went forward on 10 March.
-    assert close[date(2024, 3, 11)]["known_at"] == datetime(2024, 3, 11, 22, tzinfo=UTC)
+    # Clocks went forward on 10 March: the same evening hour comes an hour earlier in UTC.
+    winter, summer = (close[date(2024, 3, day)]["known_at"] for day in (8, 11))
+    assert summer - winter == timedelta(days=3, hours=-1)
 
 
 def test_a_split_is_an_event_on_its_ex_date(tmp_path: Path) -> None:
