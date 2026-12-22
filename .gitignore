@@ -1,0 +1,29 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.hypothesis/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# Local data stores and results
+/store/
+/out/
+*.duckdb
+*.duckdb.wal
+
+# macOS and editors
+.DS_Store
+.idea/
+.vscode/
