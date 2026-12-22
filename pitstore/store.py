@@ -1,14 +1,15 @@
 """`PitStore`: every question about the past goes through here."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Hashable, Sequence
 from datetime import date, datetime
 from pathlib import Path
 
 import polars as pl
+import pyarrow.dataset as ds
 
 from pitstore.errors import UnknownField
 from pitstore.features import evaluate, evaluate_history, history_names
-from pitstore.interfaces import AsOfView, as_names
+from pitstore.interfaces import AsOfView, Storage, as_names
 from pitstore.model import FIELDS
 from pitstore.policies import new_york_day, to_utc
 from pitstore.query import SnapshotView, connect
@@ -28,12 +29,12 @@ class PitStore:
 
     def __init__(self, root: str | Path, *, threads: int | None = None) -> None:
         """`threads` limits DuckDB, which otherwise uses every core. Answers don't change."""
-        self._storage = open_storage(str(root))
+        self._storage = _OpenFiles(open_storage(str(root)))
         self._connection = connect(threads)
 
     def resolve(self, snapshot: str | None = None) -> str:
         """The full id of the snapshot that a question with this `snapshot` is answered from."""
-        return self._storage.resolve(snapshot)
+        return self._storage.storage.resolve(snapshot)
 
     def view(self, asof: str | datetime, snapshot: str | None = None) -> AsOfView:
         """Everything known at `asof`, for questions the other methods don't cover."""
@@ -70,6 +71,7 @@ class PitStore:
             raise ValueError("name either a universe or entities")
         if lookback is not None:
             view = _RecentView(view, lookback)
+        view = _RememberingView(view)
         answer = evaluate(derived, view, wanted)
         latest = view.latest(wanted, stored)
         for name in stored:
@@ -103,6 +105,66 @@ class PitStore:
         _check_stored(field)
         rows = self.view(asof, snapshot).history([entity], [field], first, last)
         return rows.select("entity_id", pl.col("valid_from").alias("day"), "value")
+
+
+class _OpenFiles:
+    """Keeps the files of a snapshot open, because they never change.
+
+    Opening them means reading the manifest and the end of every file, each time.
+    """
+
+    def __init__(self, storage: Storage) -> None:
+        self.storage = storage
+        self._opened: dict[tuple[str, str, str], ds.Dataset] = {}
+
+    def dataset(self, snapshot: str, dataset: str, group: str) -> ds.Dataset:
+        key = (snapshot, dataset, group)
+        if key not in self._opened:
+            self._opened[key] = self.storage.dataset(*key)
+        return self._opened[key]
+
+
+class _RememberingView:
+    """A view that answers the same question once, for as long as one call takes.
+
+    Most features begin with the newest close of every entity.
+    """
+
+    def __init__(self, view: AsOfView) -> None:
+        self._view = view
+        self._answers: dict[Hashable, pl.DataFrame] = {}
+
+    @property
+    def asof(self) -> datetime:
+        return self._view.asof
+
+    @property
+    def snapshot_id(self) -> str:
+        return self._view.snapshot_id
+
+    def latest(
+        self, entities: Sequence[str], fields: Sequence[str], *, lookback: int | None = None
+    ) -> pl.DataFrame:
+        key = ("latest", tuple(entities), tuple(fields), lookback)
+        return self._once(key, lambda: self._view.latest(entities, fields, lookback=lookback))
+
+    def history(
+        self, entities: Sequence[str], fields: Sequence[str], start: date, end: date
+    ) -> pl.DataFrame:
+        key = ("history", tuple(entities), tuple(fields), start, end)
+        return self._once(key, lambda: self._view.history(entities, fields, start, end))
+
+    def actions(self, entities: Sequence[str]) -> pl.DataFrame:
+        key = ("actions", tuple(entities))
+        return self._once(key, lambda: self._view.actions(entities))
+
+    def members(self, universe: str) -> list[str]:
+        return self._view.members(universe)
+
+    def _once(self, key: Hashable, ask: Callable[[], pl.DataFrame]) -> pl.DataFrame:
+        if key not in self._answers:
+            self._answers[key] = ask()
+        return self._answers[key].clone()  # a feature may change its copy
 
 
 class _RecentView:

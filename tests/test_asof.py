@@ -21,7 +21,9 @@ from pitstore.layout import data_path, partitions
 from pitstore.manifest import FileEntry, Manifest
 from pitstore.model import SCHEMA, validate
 from pitstore.parquet import write_table
+from pitstore.policies import new_york_day
 from pitstore.query import SnapshotView, connect
+from pitstore.query import view as view_module
 from pitstore.testing import ENTITIES, KINDS, MemoryView, kinds, questions
 
 FACTS = ("close", "book_equity")
@@ -48,12 +50,16 @@ class SmallSnapshot:
                 entries.append(FileEntry(path, digest, part.num_rows))
         self._manifest = Manifest(entries)
         self.snapshot_id = self._manifest.snapshot_id
+        self._opened: dict[str, ds.Dataset] = {}
 
     def dataset(self, snapshot: str, dataset: str, group: str) -> ds.Dataset:
         assert snapshot == self.snapshot_id
         folder = f"data/{dataset}/{group}/"
-        paths = [entry.path for entry in self._manifest.files if entry.path.startswith(folder)]
-        return ds.dataset([str(self._root / path) for path in paths], SCHEMA, format="parquet")
+        if folder not in self._opened:
+            paths = [entry.path for entry in self._manifest.files if entry.path.startswith(folder)]
+            files = [str(self._root / path) for path in paths]
+            self._opened[folder] = ds.dataset(files, SCHEMA, format="parquet")
+        return self._opened[folder]
 
     def view(self, asof: datetime) -> SnapshotView:
         return SnapshotView(self, self.snapshot_id, asof, CONNECTION)
@@ -112,6 +118,28 @@ def test_a_late_correction_of_an_old_period_does_not_beat_a_newer_period(view: V
 def test_the_last_ingest_wins_a_tie(view: View) -> None:
     rows = [row(Q1, at(5, 1), float(ingest), ingest=ingest) for ingest in (2, 10, 1)]
     assert view(at(6, 1), *rows).latest(["AAA"], ["book_equity"])["value"].to_list() == [10.0]
+
+
+def test_an_answer_can_be_years_old(view: View) -> None:
+    old, older = date(2012, 1, 1), date(2011, 1, 1)
+    rows = [
+        row(older, datetime(2012, 5, 1, tzinfo=UTC), 1.0),
+        row(old, datetime(2012, 5, 1, tzinfo=UTC), 2.0),
+        row(Q1, at(5, 1), 3.0),
+        row(old, datetime(2012, 5, 1, tzinfo=UTC), 4.0, entity="BBB"),
+        row(Q1, at(5, 1), 5.0, field="shares_outstanding", entity="BBB"),
+        row(old, at(5, 1), 6.0, field="shares_outstanding", entity="BBB"),
+    ]
+    fields = ["book_equity", "shares_outstanding"]
+
+    def seen(asof: datetime) -> list[Any]:
+        frame = view(asof, *rows).latest(["AAA", "BBB"], fields)
+        return [tuple(found) for found in frame.select("entity_id", "value").iter_rows()]
+
+    # On 30 April the row of 1 January 2018 is there, but nobody knows it yet.
+    assert seen(at(4, 30)) == [("AAA", 2.0), ("BBB", 4.0)]
+    assert seen(at(5, 1)) == [("AAA", 3.0), ("BBB", 4.0), ("BBB", 5.0)]
+    assert seen(datetime(1, 6, 1, tzinfo=UTC)) == []
 
 
 def test_a_withdrawn_value_is_null_and_not_the_older_one(view: View) -> None:
@@ -222,12 +250,14 @@ def test_property_no_known_at_after_asof(question: tuple[pa.Table, datetime]) ->
 
 def test_equals_the_slow_view_on_random_rows() -> None:
     found = {FACTS: Counter[str](), ACTIONS: Counter[str]()}
+    older: Counter[bool] = Counter()
     lookbacks = st.one_of(st.none(), st.integers(0, 40))
 
     @settings(max_examples=500, deadline=None)
-    @given(questions(), lookbacks)
-    def compare(question: tuple[pa.Table, datetime], lookback: int | None) -> None:
+    @given(questions(), lookbacks, st.integers(0, 10))
+    def compare(question: tuple[pa.Table, datetime], lookback: int | None, recent: int) -> None:
         rows, asof = question
+        patch.setattr(view_module, "RECENT_DAYS", recent)
         for fields, counter in found.items():
             chosen = rows.filter(pc.is_in(rows["field"], pa.array(fields, pa.string())))
             counter.update(kinds(chosen, asof))
@@ -239,10 +269,15 @@ def test_equals_the_slow_view_on_random_rows() -> None:
             got = fast.latest(ENTITIES, fields, lookback=lookback)
             assert got.schema == wanted.schema
             assert got.rows() == wanted.rows()
+            since = new_york_day(asof) - timedelta(days=recent)
+            older.update({day < since for day in wanted["valid_from"]})
             assert fast.actions(ENTITIES).schema == slow.actions(ENTITIES).schema
             assert fast.actions(ENTITIES).rows() == slow.actions(ENTITIES).rows()
 
-    compare()
+    with pytest.MonkeyPatch.context() as patch:
+        compare()
+    # Both looks have to give answers: the one at recent rows and the one at older rows.
+    assert min(older[True], older[False]) >= 50, older
     # Agreeing proves nothing unless every kind of trouble came up, for facts and for actions.
     for counter in found.values():
         assert set(counter) == set(KINDS)
