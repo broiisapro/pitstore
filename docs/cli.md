@@ -77,6 +77,16 @@ The question is a YAML file, like [`examples/momentum_query.yaml`](../examples/m
 
 Any other key is refused, so a typing mistake can't change the question silently. In Python the same is `pitstore.repro.run(root, snapshot, Query.load(path))`.
 
+## Examples
+
+```bash
+uv run python examples/lookahead_trap_demo.py
+uv run python examples/momentum_study.py --root ./store --snapshot 42404bc3 --out study
+```
+
+- **[`lookahead_trap_demo.py`](../examples/lookahead_trap_demo.py)** needs no store. It asks what was known about one company before a split and a restated income, and prints the usual way, pitstore and the value worked out by hand next to each other. Its few rows are in the file. It exits with 1 if pitstore gets one wrong.
+- **[`momentum_study.py`](../examples/momentum_study.py)** ranks the members of `synth_all` each month by their past year and follows them for a month. It buys at the close of the next session, because the close it ranks by is only known after trading ends. A second run gets every close a day later. With 200 companies over 15 years, that puts one company in five in another tenth. The same snapshot always gives the same files. The market is made up, so the numbers say nothing about real ones. It takes about a minute.
+
 ## Real data
 
 ```bash
