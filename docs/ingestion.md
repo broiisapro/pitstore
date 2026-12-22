@@ -102,7 +102,7 @@ The adjusted columns are never read. They're worked out with every split and div
 
 Tiingo's free plan allowed 50 requests an hour and 1,000 a day in December 2026. One ticker is one request, so the whole list takes more than one hour. Each answer is kept in a folder, by default `~/.cache/pitstore/tiingo`. When the limit is reached, the source stops and says how far it got; the same command an hour later carries on from there. No rows are stored until every ticker is there.
 
-Give an `end` if the download may run past midnight. Without one the question is a new one the next day and starts again. Kept answers are used for as long as they're there: delete the folder to download them again.
+Without an `end`, the question is a new one after midnight in New York and starts again. The message at the limit says which `--end` to add then, so that it carries on instead. Kept answers are used for as long as they're there: delete the folder to download them again.
 
 ## How requests are made
 

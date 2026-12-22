@@ -72,6 +72,7 @@ class TiingoPrices:
                 raise ValueError(f"{ticker!r} is not a ticker in capitals")
         yesterday = (today or new_york_day(datetime.now(UTC))) - _DAY
         self._start, self._end = start or FIRST_DAY, end or yesterday
+        self._end_is_yesterday = end is None  # so tomorrow it will be another day
         if self._end > yesterday:
             raise ValueError(
                 f"prices of {self._end} may still change; the newest day to ask for is {yesterday}"
@@ -143,9 +144,15 @@ class TiingoPrices:
         return body
 
     def _limit(self, done: int) -> LimitReached:
+        again = "run the same command again in an hour, or tomorrow, and it carries on from there"
+        if self._end_is_yesterday:
+            again = (
+                "run the same command again in an hour and it carries on from there; after midnight"
+                f" in New York add --end {self._end}, or it starts from the beginning"
+            )
         return LimitReached(
             f"Tiingo's request limit is reached with {done} of {len(self._tickers)} tickers done;"
-            " run the same command again in an hour, or tomorrow, and it carries on from there"
+            f" {again}"
         )
 
     def _read(self, ticker: str, body: bytes) -> list[dict[str, Any]]:
