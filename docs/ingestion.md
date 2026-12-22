@@ -85,13 +85,13 @@ It needs a free key in the environment variable `TIINGO_API_KEY`. Tiingo's licen
 
 | Tiingo's column | Field | Known at |
 |---|---|---|
-| `close`, `volume` | `close`, `volume` | 18:00 in New York on that day |
+| `close`, `volume` | `close`, `volume` | 20:00 in New York on that day, when exchanges stop sending corrections |
 | `splitFactor`, unless it's 1 | `split` | 09:30 in New York on the ex-date |
 | `divCash`, unless it's 0 | `dividend` | 09:30 in New York on the ex-date |
 
 The adjusted columns are never read. They're worked out with every split and dividend up to today, so they contain the future.
 
-- **The history wasn't really known then.** It's downloaded today, so `known_at` is a rule and not a fact. If Tiingo corrected a price since, the correction looks as if it had always been there. Tiingo also says that exchanges may send corrections until 20:00, two hours after the rule counts a price as known.
+- **The history wasn't really known then.** It's downloaded today, so `known_at` is a rule and not a fact. If Tiingo corrected a price since, the correction looks as if it had always been there.
 - **Splits and dividends look as if nobody knew them before the ex-date.** They're announced days or weeks earlier, but Tiingo gives no announcement date. So a question asked in between doesn't see them.
 - **Tickers change, and pitstore doesn't follow.** An entity is a ticker from a fixed list. After a renaming its history may be missing, or belong to another company that had the ticker before.
 - **A spin-off may look like a split.** Tiingo uses `splitFactor` for some other distributions too. That's right for prices, but `mkt_cap` would count shares that don't exist.
