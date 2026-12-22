@@ -98,11 +98,10 @@ That only works if the same rows always give the same bytes. `pitstore.parquet.w
 ```mermaid
 flowchart LR
     synthetic[Synthetic data] --> append
-    sources[SEC, Bank of Canada] --> append
-    tiingo[Tiingo]:::planned --> append
+    sources[SEC, Bank of Canada, Tiingo] --> append
     append[Append new files] --> build[Build a snapshot]
     build --> view[As-of view: one snapshot, one moment]
-    view --> features[Features]:::planned
+    view --> features[Features]
     features --> results[Results, sorted]:::planned
     classDef planned stroke-dasharray: 5 5
 ```
@@ -125,10 +124,10 @@ Dashed parts are planned.
 | `query/` | [Values, histories, corporate actions and universes as of a moment](queries.md) | built |
 | `store.py` | The public `PitStore` class | planned |
 | `calendars.py`, `corpactions/` | [Sessions and adjusted prices](features.md) | built |
-| `features/` | Ten features | planned |
-| `ingest/` | [USD/CAD from the Bank of Canada, reports from the SEC](ingestion.md) | built |
-| `ingest/` | Prices from Tiingo | planned |
-| `cli.py`, `qa.py`, `repro.py` | Commands and checks | planned |
+| `features/` | [Ten features](features.md#the-ten-features) | built |
+| `ingest/` | [Prices from Tiingo, reports from the SEC, USD/CAD from the Bank of Canada](ingestion.md) | built |
+| `cli.py` | [Commands for a terminal](cli.md) | built |
+| `qa.py`, `repro.py` | Quality report and repeatable runs | planned |
 
 ## Why it's built this way
 
