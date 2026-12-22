@@ -2,9 +2,10 @@
 
 A point-in-time data store for quant research. Every row carries two clocks: the period it describes and the moment it became known. A question asked "as of" a moment in the past is answered only with what was known then, so a backtest can't see the future by accident.
 
-**Status:** early. The row format, the known-at rules, byte-stable files and synthetic test data are there. Storing and querying are next.
+**Status:** early. Appending rows to a store, the newest values as of a moment and adjusted prices each work on their own. Snapshots, which connect them, are next, then the ten features and the command line. The [parts list](docs/architecture.md#parts) says what's built.
 
 - [Architecture](docs/architecture.md): the two clocks, the as-of rule, adjusted prices and the file format
+- [Storage](docs/storage.md), [queries](docs/queries.md), [sessions and adjusted prices](docs/features.md), [ingestion](docs/ingestion.md)
 - [Synthetic data](docs/synthetic.md): seeded market data full of traps
 
 ## Install

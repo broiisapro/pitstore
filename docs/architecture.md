@@ -42,7 +42,7 @@ A question has a moment, `asof`. Only rows with `known_at <= asof` take part. Am
 - **A history** has one value for each `valid_from`, chosen in the same way.
 - **A universe** has the entities whose newest known membership covers the day it is in New York at `asof`. An entity that left later is still in it.
 
-`pitstore.testing.MemoryView` does this with plain loops. It's slow and easy to check by eye. The fast version (planned) is compared with it on random rows from `pitstore.testing.questions`, which are full of ties, corrections and withdrawals.
+`pitstore.testing.MemoryView` does this with plain loops. It's slow and easy to check by eye. The fast version, `pitstore.query.SnapshotView`, is compared with it on random rows from `pitstore.testing.questions`, which are full of ties, corrections and withdrawals.
 
 Features never see the store. They get a view that has already dropped everything that wasn't known yet, and `pitstore.registry.feature` holds them to the inputs they declare. So a leak from the future would need a mistake in one small place.
 
@@ -97,9 +97,10 @@ That only works if the same rows always give the same bytes. `pitstore.parquet.w
 ```mermaid
 flowchart LR
     synthetic[Synthetic data] --> append
-    sources[SEC, Bank of Canada, Tiingo]:::planned --> append
-    append[Append new files]:::planned --> build[Build a snapshot]:::planned
-    build --> view[As-of view: one snapshot, one moment]:::planned
+    boc[Bank of Canada] --> append
+    sources[SEC, Tiingo]:::planned --> append
+    append[Append new files] --> build[Build a snapshot]:::planned
+    build --> view[As-of view: one snapshot, one moment]
     view --> features[Features]:::planned
     features --> results[Results, sorted]:::planned
     classDef planned stroke-dasharray: 5 5
@@ -119,10 +120,15 @@ Dashed parts are planned.
 | `registry.py` | The `@feature` decorator | built |
 | `synthetic.py` | [Seeded data with traps](synthetic.md) | built |
 | `testing.py` | The slow, correct view and random rows | built |
-| `storage/` | Appending files; building, listing and verifying snapshots | planned |
-| `query/`, `store.py` | Fast as-of questions and the public `PitStore` class | planned |
-| `calendars.py`, `corpactions/`, `features/` | Sessions, adjusted prices and ten features | planned |
-| `ingest/`, `cli.py`, `qa.py`, `repro.py` | Sources, commands and checks | planned |
+| `storage/` | [Appending files](storage.md) | built |
+| `storage/` | Building, listing and verifying snapshots | planned |
+| `query/` | [The newest values and corporate actions as of a moment](queries.md) | built |
+| `query/`, `store.py` | Histories, universes and the public `PitStore` class | planned |
+| `calendars.py`, `corpactions/` | [Sessions and adjusted prices](features.md) | built |
+| `features/` | Ten features | planned |
+| `ingest/` | [USD/CAD from the Bank of Canada](ingestion.md) | built |
+| `ingest/` | Reports from the SEC, prices from Tiingo | planned |
+| `cli.py`, `qa.py`, `repro.py` | Commands and checks | planned |
 
 ## Why it's built this way
 
@@ -130,7 +136,7 @@ Dashed parts are planned.
 |---|---|---|
 | One row shape for everything | A table for each kind of data | One as-of rule and one set of tests |
 | Plain Parquet and a manifest | A DuckDB file, Iceberg or DuckLake | Files that hash the same every time. Table formats add clock times and ids of their own |
-| A window query for one moment (planned) | An as-of join | The rule for ties is written out, and `known_at` can't be forgotten |
+| A window query for one moment | An as-of join | The rule for ties is written out, and `known_at` can't be forgotten |
 | Adjusting when reading | Storing adjusted prices | Stored ones contain the future |
 
 ## Known limits
