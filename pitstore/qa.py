@@ -10,14 +10,13 @@ from datetime import date, datetime
 from functools import partial
 
 import polars as pl
-import yaml
 
 from pitstore.calendars import trading_calendar
 from pitstore.errors import PolicyError
 from pitstore.interfaces import Storage
 from pitstore.layout import GROUPS
 from pitstore.model import FLOWS, MEMBERSHIP, Group
-from pitstore.policies import Policies, config_file
+from pitstore.policies import Policies
 from pitstore.storage import DamagedStore
 
 SHOWN = 20
@@ -94,7 +93,7 @@ def check(storage: Storage, snapshot: str, policies: Policies | None = None) -> 
         fields += _summaries(group, table)
         broken += _broken(group, table, rules)
         if group == MEMBERSHIP:
-            caveats += _caveats(set(table["field"].unique()))
+            caveats += _caveats(table)
         gaps |= _gaps(table.filter(pl.col("field") == "close"))
         for kind in actions:
             actions[kind] += table.filter(pl.col("field") == kind).select(_KEY).n_unique()
@@ -146,10 +145,16 @@ def _gaps(closes: pl.DataFrame) -> dict[str, int]:
     return dict(missing.iter_rows())
 
 
-def _caveats(universes: set[str]) -> Iterator[str]:
-    settings = yaml.safe_load(config_file("universe_us_large.yaml").read_text(encoding="utf-8"))
-    if settings["name"] in universes:
-        yield f"{settings['name']}: {settings['caveat']}"
+def _caveats(members: pl.DataFrame) -> Iterator[str]:
+    """Snapshots don't say which list of companies was used, so this fits any of them."""
+    since = members.filter(pl.col("field") == "us_large")["valid_from"].min()
+    if isinstance(since, date):
+        yield (
+            f"us_large counts its companies as known members since {since}, whenever the list was"
+            " really made. Companies that had failed, shrunk or been bought by then are missing,"
+            " so it has survivorship bias. Don't use it to judge whether a strategy would have"
+            " worked."
+        )
 
 
 def _broken(group: Group, table: pl.DataFrame, rules: Policies) -> Iterator[str]:
