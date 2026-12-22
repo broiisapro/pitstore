@@ -75,12 +75,17 @@ class Report:
         ]
 
 
-def check(storage: Storage, snapshot: str, policies: Policies | None = None) -> Report:
-    """Look at every row of a snapshot. Raises `DamagedStore` if a file isn't what it was."""
-    snapshot = storage.resolve(snapshot)
+def require_intact(storage: Storage, snapshot: str) -> None:
+    """Raise `DamagedStore` unless every file of a snapshot is what it was."""
     problems = storage.verify(snapshot)
     if problems:
         raise DamagedStore(f"{problems[0]} ({len(problems)} in all, see `snapshot verify`)")
+
+
+def check(storage: Storage, snapshot: str, policies: Policies | None = None) -> Report:
+    """Look at every row of a snapshot. Raises `DamagedStore` if a file isn't what it was."""
+    snapshot = storage.resolve(snapshot)
+    require_intact(storage, snapshot)
     rules = policies or Policies.default()
     fields: list[FieldSummary] = []
     gaps: dict[str, int] = {}
