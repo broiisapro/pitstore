@@ -57,8 +57,8 @@ _HISTORY = f"""
 {_NEWEST_PER_DAY}
 SELECT entity_id, field, value, valid_from, valid_to, known_at
 FROM newest
-WHERE valid_from BETWEEN $start AND $end
 """
+"""The range is applied while reading. It keeps or drops all versions of a day together."""
 
 _ACTIONS = f"""
 {_NEWEST_PER_DAY}
@@ -75,6 +75,9 @@ WHERE value IS NOT NULL
     AND valid_from <= $today
     AND (valid_to IS NULL OR $today < valid_to)
 """
+
+RECENT_DAYS = 370
+"""How far back `latest` looks at first. Only the speed depends on it, never the answer."""
 
 _EVENTS = Group("actions", "events")
 _KINDS = tuple(sorted(field for field, group in FIELDS.items() if group == _EVENTS))
@@ -126,14 +129,38 @@ class SnapshotView:
         """The newest value of each entity and field. See `AsOfView.latest`."""
         if lookback is not None and lookback < 0:
             raise ValueError(f"lookback is a number of days, not {lookback}")
-        extra = {"today": new_york_day(self._asof), "lookback": lookback}
-        return self._ask(_LATEST, entities, fields, VIEW_COLUMNS, extra)
+        wanted = {(entity, field) for entity in as_names(entities) for field in as_names(fields)}
+        today = new_york_day(self._asof)
+        extra = {"today": today, "lookback": lookback}
+        # The answer is the row with the latest `valid_from`. If a known one is recent, no
+        # older row can be the answer, so most of the history needn't be read.
+        since = date.fromordinal(max(today.toordinal() - RECENT_DAYS, 1))
+        day = pc.field("valid_from")
+        recent = self._ask(_LATEST, entities, fields, VIEW_COLUMNS, extra, day >= since)
+        found = recent.select("entity_id", "field")
+        missing = wanted - set(found.iter_rows())
+        if not missing:
+            return recent
+        older = self._ask(
+            _LATEST,
+            [entity for entity, _ in missing],
+            [field for _, field in missing],
+            VIEW_COLUMNS,
+            extra,
+            day < since,
+        )
+        # Both lists together also name pairs that aren't missing.
+        older = older.join(found, on=["entity_id", "field"], how="anti")
+        return pl.concat([recent, older]).sort("entity_id", "field")
 
     def history(
         self, entities: Sequence[str], fields: Sequence[str], start: date, end: date
     ) -> pl.DataFrame:
         """One row per `valid_from`, both ends included. See `AsOfView.history`."""
-        return self._ask(_HISTORY, entities, fields, VIEW_COLUMNS, {"start": start, "end": end})
+        day = pc.field("valid_from")
+        return self._ask(
+            _HISTORY, entities, fields, VIEW_COLUMNS, {}, (day >= start) & (day <= end)
+        )
 
     def actions(self, entities: Sequence[str]) -> pl.DataFrame:
         """Splits and dividends that stand. See `AsOfView.actions`."""
@@ -154,10 +181,11 @@ class SnapshotView:
         fields: Sequence[str],
         columns: Mapping[str, pl.DataType],
         extra: Mapping[str, Any],
+        days: pc.Expression | None = None,
     ) -> pl.DataFrame:
         """Run a query on every group that holds one of the fields, and sort the answers.
 
-        None for `entities` means all of them.
+        None for `entities` means all of them, and for `days` every `valid_from`.
         """
         by_group: dict[Group, list[str]] = {}
         for field in as_names(fields):
@@ -168,6 +196,8 @@ class SnapshotView:
             wanted = _among("field", in_group)
             if chosen is not None:
                 wanted &= _among("entity_id", chosen)
+            if days is not None:
+                wanted &= days
             rows = self._storage.dataset(self._snapshot_id, *group).filter(wanted)
             # A cursor has its own tables, so views can share a connection.
             with self._connection.cursor() as cursor:

@@ -2,16 +2,19 @@
 
 from datetime import UTC, date, datetime
 from pathlib import Path
+from typing import Any
 
 import polars as pl
+import pyarrow.compute as pc
 import pytest
 
 from pitstore.errors import NaiveTime, NotAList, SnapshotNotFound, UnknownField
 from pitstore.features import NoHistory
 from pitstore.model import FIELDS
+from pitstore.query import SnapshotView
 from pitstore.registry import REGISTRY
 from pitstore.storage import open_storage
-from pitstore.store import PitStore
+from pitstore.store import PitStore, _RememberingView
 from pitstore.synthetic import generate
 
 ASOF = "2018-06-29T22:00:00Z"
@@ -185,6 +188,50 @@ def test_an_older_snapshot_keeps_its_answer(tmp_path: Path) -> None:
     assert answer(None).equals(answer(second))
     assert not answer(first).equals(answer(second))
     assert pit.view(ASOF, first).snapshot_id == first
+
+
+def test_a_new_snapshot_is_noticed_by_an_open_store(tmp_path: Path) -> None:
+    storage = open_storage(str(tmp_path))
+    rows = generate(7, 1, 2)
+    late = pc.greater(rows["valid_from"], date(2019, 6, 28))
+    storage.append("synthetic", rows.filter(pc.invert(late)))
+    storage.build()
+    pit = PitStore(tmp_path)
+
+    def last_day() -> date:
+        frame = pit.history(
+            "SYN000001", "close", "2019-01-01", "2019-12-31", "2019-12-31T23:00:00Z"
+        )
+        return frame["day"].to_list()[-1]
+
+    assert last_day() == date(2019, 6, 28)
+    storage.append("synthetic", rows.filter(late))
+    storage.build()
+    assert last_day() == date(2019, 12, 31)
+
+
+def test_features_that_ask_the_same_get_one_answer_each(
+    pit: PitStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[tuple[str, ...]] = []
+    latest = SnapshotView.latest
+
+    def counting(self: SnapshotView, entities: Any, fields: Any, **options: Any) -> pl.DataFrame:
+        asked.append(tuple(fields))
+        return latest(self, entities, fields, **options)
+
+    monkeypatch.setattr(SnapshotView, "latest", counting)
+    pit.features(entities=["SYN000001"], fields=["ret_1d", "ret_21d", "vol_63d"], asof=ASOF)
+    assert asked.count(("close",)) == 1
+    pit.features(entities=["SYN000001"], fields=["ret_1d"], asof=ASOF)
+    assert asked.count(("close",)) == 2  # nothing is remembered from one call to the next
+
+
+def test_a_changed_copy_does_not_change_the_answer(pit: PitStore) -> None:
+    view = _RememberingView(pit.view(ASOF))
+    first = view.latest(["SYN000001"], ["close"])
+    first[0, "value"] = -1.0
+    assert view.latest(["SYN000001"], ["close"])["value"].to_list() != [-1.0]
 
 
 def test_mistakes_are_named(pit: PitStore, tmp_path: Path) -> None:
