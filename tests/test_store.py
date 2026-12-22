@@ -5,9 +5,9 @@ from pathlib import Path
 
 import polars as pl
 import pytest
-from pitstore.features import NoHistory
 
 from pitstore.errors import NaiveTime, NotAList, SnapshotNotFound, UnknownField
+from pitstore.features import NoHistory
 from pitstore.model import FIELDS
 from pitstore.registry import REGISTRY
 from pitstore.storage import open_storage
