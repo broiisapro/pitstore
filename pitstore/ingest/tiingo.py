@@ -151,7 +151,10 @@ class TiingoPrices:
     def _read(self, ticker: str, body: bytes) -> list[dict[str, Any]]:
         """The days of an answer, checked."""
         try:
-            days = [_read_day(entry) for entry in json.loads(body)]
+            answer = json.loads(body)
+            if not isinstance(answer, list):
+                raise TypeError("not a list of days")
+            days = [_read_day(entry) for entry in answer]
         except (AttributeError, KeyError, TypeError, ValueError) as error:
             raise InvalidResponse(
                 f"Tiingo's prices for {ticker} have an unknown shape"
@@ -169,8 +172,8 @@ def _read_day(entry: Any) -> dict[str, Any]:
     close, volume = entry["close"], entry["volume"]
     day = {
         "date": date.fromisoformat(entry["date"][:10]),
-        "close": 0.0 if close is None else _number(close),
-        "volume": 0.0 if volume is None else _number(volume),
+        "close": None if close is None else _number(close),
+        "volume": None if volume is None else _number(volume),
         "dividend": _number(entry["divCash"]),
         "split": _number(entry["splitFactor"]),
     }
@@ -192,6 +195,8 @@ def _rows(day: dict[str, Any]) -> Iterator[dict[str, Any]]:
     if day["close"]:
         known_at = known_at_for("tiingo", "price", day=first)
         for field in ("close", "volume"):
+            if day[field] is None:
+                continue
             yield {
                 "field": field,
                 "value": day[field],

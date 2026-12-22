@@ -112,6 +112,13 @@ def test_a_day_without_a_price_is_skipped_and_counted(tmp_path: Path) -> None:
     assert prices.skipped == {"without a price": 2}
 
 
+def test_a_missing_volume_is_not_zero(tmp_path: Path) -> None:
+    body = json.dumps([entry(volume=None), entry("2024-03-07", volume=0)]).encode()
+    table = rows(source(Tiingo(body), tmp_path))
+    assert len(pick(table, "close")) == 2
+    assert pick(table, "volume") == [(date(2024, 3, 7), 0)]
+
+
 def test_no_prices_in_the_range_gives_no_rows(tmp_path: Path) -> None:
     assert rows(source(Tiingo(b"[]"), tmp_path)) == []
 
@@ -121,6 +128,7 @@ def test_no_prices_in_the_range_gives_no_rows(tmp_path: Path) -> None:
     [
         "maintenance",
         '{"detail": "Something else"}',
+        "{}",
         json.dumps([{"date": "2024-03-06"}]),
         json.dumps([entry(close="ten")]),
         json.dumps([entry(close=float("nan"))]),
