@@ -75,7 +75,7 @@ uv run pitstore build --root ./store
 
 Long lists stop after 20 lines and say how many are left. `pitstore.qa.check` gives all of them in Python.
 
-**`us_large` has survivorship bias.** It's a list of companies that are large today, and it counts them as members since 2000. Companies that failed, shrank or were bought are missing. `qa` prints this warning for every snapshot that has the list, and it isn't an error. Don't use `us_large` to judge whether a strategy would have worked. `synth_all` has no such bias.
+**`us_large` has survivorship bias.** It's a list of companies that are large today, and it counts them as members since 2000. Companies that failed, shrank or were bought are missing. `qa` prints a warning for every snapshot that has such a list, also one given with `--universe`, and it isn't an error. Don't use `us_large` to judge whether a strategy would have worked. `synth_all` has no such bias.
 
 ## In scripts
 
