@@ -6,16 +6,15 @@ from datetime import date
 import polars as pl
 
 from pitstore.features.histories import HISTORIES, NoHistory
-from pitstore.interfaces import AsOfView
+from pitstore.interfaces import AsOfView, as_names
 from pitstore.registry import REGISTRY, DeclaredView
 
 
 def evaluate(names: Sequence[str], view: AsOfView, entities: Sequence[str]) -> pl.DataFrame:
     """`entity_id` and one column for each feature: one row per different entity, sorted."""
-    _refuse_a_single_string(names, "names")
-    _refuse_a_single_string(entities, "entities")
+    wanted = as_names(entities)
+    as_names(names)  # refuses a single string; the columns keep the order asked for
     features = [REGISTRY.get(name) for name in dict.fromkeys(names)]
-    wanted = sorted(set(entities))
     columns = [pl.Series("entity_id", wanted, pl.String())]
     # Every feature returns the same entities in the same order; the registry checks it.
     columns += [feature(view, wanted)["value"].alias(feature.name) for feature in features]
@@ -44,8 +43,3 @@ def evaluate_history(
 def history_names() -> list[str]:
     """What `evaluate_history` can answer: the features with a series, and `tr_index`."""
     return sorted(HISTORIES)
-
-
-def _refuse_a_single_string(value: Sequence[str], what: str) -> None:
-    if isinstance(value, str):
-        raise TypeError(f"{what} must be a list, not the single string {value!r}")

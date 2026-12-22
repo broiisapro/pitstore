@@ -52,7 +52,9 @@ def markets(draw: "DrawFn") -> tuple[Rows, int]:
             rows.append(row(field, draw(st.sampled_from(values)), DAYS[position], known_at))
     rows.append(row("shares_outstanding", 1000.0, date(2018, 9, 30), evening(date(2018, 11, 5))))
     rows.append(row("book_equity", 5000.0, date(2018, 9, 30), evening(date(2018, 11, 5))))
-    rows.append(row("net_income_fy", 700.0, date(2017, 1, 1), evening(date(2018, 2, 20))))
+    year = date(2017, 1, 1), date(2018, 1, 1)
+    filed = evening(date(2018, 2, 20))
+    rows.append(row("net_income_fy", 700.0, year[0], filed, valid_to=year[1]))
     rows.append(row("fx_usdcad", 1.31, date(2018, 12, 3), entity="USDCAD"))
     return rows, asked
 
