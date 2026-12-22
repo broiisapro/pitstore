@@ -9,6 +9,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from pathlib import Path
 
+import pyarrow.fs as pafs
+
 _LOCK = ".lock"
 _UNFINISHED = ".new"
 
@@ -18,6 +20,11 @@ class LocalFiles:
 
     def __init__(self, root: Path) -> None:
         self._root = root
+
+    @property
+    def filesystem(self) -> pafs.FileSystem:
+        """For PyArrow, which then takes the same paths as the methods here."""
+        return pafs.SubTreeFileSystem(str(self._root), pafs.LocalFileSystem())
 
     @contextmanager
     def lock(self) -> Iterator[None]:
@@ -30,11 +37,28 @@ class LocalFiles:
     def read(self, path: str) -> bytes:
         return (self._root / path).read_bytes()
 
+    def exists(self, path: str) -> bool:
+        return (self._root / path).is_file()
+
     def write_new(self, path: str, content: bytes) -> None:
         """Add a file, complete from the moment it has its name. Needs the lock.
 
         Raises FileExistsError if there is one already.
         """
+        unfinished = self._write_unfinished(content)
+        target = self._root / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        os.link(unfinished, target)  # unlike a rename, this never replaces a file
+        unfinished.unlink()
+
+    def replace(self, path: str, content: bytes) -> None:
+        """Write a file whether or not it's there, in one step. Needs the lock.
+
+        Only for a file that points at others. Whatever holds data uses `write_new`.
+        """
+        os.replace(self._write_unfinished(content), self._root / path)
+
+    def _write_unfinished(self, content: bytes) -> Path:
         unfinished = self._root / _UNFINISHED
         # After a crash this can be a second name for a stored file, so it must never be
         # opened as it is: that would empty the stored file.
@@ -43,10 +67,7 @@ class LocalFiles:
             handle.write(content)
             handle.flush()
             os.fsync(handle.fileno())
-        target = self._root / path
-        target.parent.mkdir(parents=True, exist_ok=True)
-        os.link(unfinished, target)  # unlike a rename, this never replaces a file
-        unfinished.unlink()
+        return unfinished
 
     def list(self, folder: str) -> list[str]:
         """Every file below a folder, sorted."""
