@@ -19,7 +19,7 @@ Every value in the store has the same shape, whether it's a price, a split, a co
 
 `valid_from` is the first clock and `known_at` is the second. A year's net income describes January to December but is known some time in February. A correction is a new row with a later `known_at`; the old row stays, because it's what people believed until then.
 
-`pitstore.model.validate` refuses rows that break the rules: a time without a zone, NaN, an unknown field, or a price that was known before its day began.
+`pitstore.model.validate` refuses rows that break the rules: a time without a zone, NaN, an unknown field, a price known before it was published, or a year's income known before the year was over.
 
 ### When something counts as known
 
