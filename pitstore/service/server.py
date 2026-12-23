@@ -170,12 +170,19 @@ def make_server(pit: PitStore, port: int) -> uvicorn.Server:
     )
 
 
-def run(root: str | Path, port: int, config: str | Path | None = None) -> None:
+def run(
+    root: str | Path,
+    port: int,
+    config: str | Path | None = None,
+    when_ready: Callable[[str], object] | None = None,
+) -> None:
     pit = PitStore(root, config=config)
     pit.resolve()  # without a snapshot there is nothing to answer from
     server = make_server(pit, port)
     # uvicorn would end the whole program if the port is taken.
     with _listen(port) as listening, suppress(KeyboardInterrupt):
+        if when_ready is not None:
+            when_ready(f"http://{HOST}:{listening.getsockname()[1]}")
         server.run(sockets=[listening])
 
 
