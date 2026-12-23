@@ -188,10 +188,32 @@ The server has no accounts and no encryption, so it only listens on `127.0.0.1`.
 ```bash
 uv run pitstore ingest synthetic --root speed --seed 7 --entities 550 --years 20
 uv run pitstore build --root speed
-uv run python -m pitstore.bench speed
+uv run pitstore bench --root speed
 ```
 
 Measured on 22 December 2026 on an Apple M5 with 10 cores and 32 GB, while other programs kept it busy. The store has 5.6 million rows. [How it was measured](docs/queries.md#speed).
+
+### With stored features
+
+Features that are asked for again and again can be worked out once and kept in the store:
+
+```bash
+uv run pitstore materialize --root ./store --fields ret_21d,vol_63d --asof 2018-06-29T22:00:00Z
+```
+
+`PitStore`, `query` and the web API then read them, and the answers are the same to the last bit. A stored value counts only for the same snapshot, the same moment and the same code, so a change in any of them means calculating again. This is the difference on 1,000 made-up companies over 25 years, 12.7 million rows in 53 MB:
+
+| Question | Calculated, ms | Worst | Stored, ms | Worst |
+|---|---|---|---|---|
+| 10 features of 950 entities at one moment | 390 | 541 | 29 | 38 |
+| `ret_252d_skip21` of 950 entities at one moment | 242 | 436 | 10 | 18 |
+| 3 features of 950 entities at each of 12 month ends | 3454 | 4232 | 120 | 139 |
+
+```bash
+uv run python -m pitstore.bench --scale
+```
+
+Medians of 10 runs, on the same machine and day. The command makes the store, needs about 6 GB of memory and deletes the store at the end. [More about it](docs/queries.md#with-1000-companies-over-25-years).
 
 ## How it works
 
@@ -240,7 +262,9 @@ uv run pytest -q
 
 CI runs the same four on every pull request, with the tests on Linux x64, Linux ARM and macOS ARM, and the storage tests on an S3 server as well.
 
-`tests/core/test_readme.py` runs the commands on this page and compares what they print. `scripts/check_phase1.sh` clones the project into a temporary folder and runs everything the first release promises. `scripts/check_phase2.sh` does the same for S3, lineage, the web API and later builds, and needs Docker.
+`tests/core/test_readme.py` runs the commands on this page and compares what they print. `scripts/check_phase1.sh` clones the project into a temporary folder and runs everything the first release promises. `scripts/check_phase2.sh` does the same for S3, lineage, the web API and later builds, and needs Docker. `scripts/check_phase3.sh` does it for a large store and stored features, and needs about 6 GB of memory.
+
+[Changes](docs/changes.md) lists what is new since the last release.
 
 ## Licence
 

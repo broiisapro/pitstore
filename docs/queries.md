@@ -136,7 +136,7 @@ the rows of each entity and field, for the others those of each `valid_from` as 
 queries are at the top of `pitstore/query/view.py`. DuckDB returns rows in any order, so results
 are sorted afterwards.
 
-Three things save time and never change an answer:
+Four things save time and never change an answer:
 
 - `latest` first reads rows whose `valid_from` is at most 370 days old. If one of them is known,
   an older row can't be the newest. Only entities and fields without one are looked up in the
@@ -144,6 +144,8 @@ Three things save time and never change an answer:
 - A `PitStore` keeps the files of a snapshot open, because they never change. A new build is
   still noticed. If you change a file by hand, open the store again, and run `verify`.
 - Within one `features` call the prices are read and adjusted once for all features.
+- `features` reads values that were [stored before](features.md#stored-features) and calculates
+  only the rest. A `lookback` and a series are always calculated.
 
 `pitstore.testing.MemoryView` answers the same questions with plain loops. For each
 kind of question the tests compare both on 500 random sets of rows and moments, and fail if
@@ -164,7 +166,7 @@ bit. `PitStore(root, threads=1)` limits DuckDB if other work needs the cores.
 ```
 uv run pitstore ingest synthetic --root speed --seed 7 --entities 550 --years 20
 uv run pitstore build --root speed
-uv run python -m pitstore.bench speed
+uv run pitstore bench --root speed
 ```
 
 Measured on 22 December 2026 on an Apple M5 with 10 cores and 32 GB, macOS 27.3, Python 3.12.13.
@@ -173,7 +175,8 @@ this is the slower one; the other had medians of 220 and 44 ms for the two targe
 
 The first time a question is asked, the files have to be opened, so it's listed apart. Median
 and worst are of the 20 runs after it, and the target is for the median. 5031 days are the
-trading days of 20 years. The store has 5.6 million rows in 23 MB.
+trading days of 20 years. The store has 5.6 million rows in 23 MB. If the store has
+[stored features](features.md#stored-features) at the last session of 2019, `bench` reads those.
 
 ### With 1,000 companies over 25 years
 

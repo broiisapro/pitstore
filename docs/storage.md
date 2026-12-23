@@ -90,7 +90,6 @@ This is about a process that dies or is killed, which the tests cover at every s
 - **A file has its name only when it's complete.** It's written as `.new` and then linked to its real name, which fails if that name is taken. So a stored file is never replaced or half written.
 - **Repeating the call is safe.** It gets the same id, clears what the crash left under that id, and the store ends up the same as if nothing had happened. These are the only files that are ever removed.
 - **The lock goes away with its process.** The file `.lock` stays, and that's fine.
-
 - **`LATEST` changes last.** If `build` dies first, the newest snapshot is still the one before.
 
 If other rows are added after a crash instead, the files it left stay in `data/` and `raw/` and are ignored.

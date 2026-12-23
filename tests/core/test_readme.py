@@ -35,8 +35,10 @@ def test_speeds_are_the_measured_ones() -> None:
     measured = (ROOT / "docs" / "queries.md").read_text().split("## Speed\n", 1)[1]
     speeds = README.split("## Speed\n", 1)[1].split("\n## ", 1)[0]
     rows = [line for line in speeds.splitlines() if line.startswith("|")]
-    assert len(rows) >= 4
+    assert len(rows) >= 11  # two tables
     for row in rows:
         assert row in measured
-    (block,) = re.findall(r"```bash\n(.*?)```", speeds, re.DOTALL)
-    assert block in measured
+    blocks = [b for b in re.findall(r"```bash\n(.*?)```", speeds, re.DOTALL) if "bench" in b]
+    assert len(blocks) == 2
+    for block in blocks:
+        assert block in measured

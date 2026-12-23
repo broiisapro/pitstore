@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 SCRIPTS = Path(__file__).parents[2] / "scripts"
-PHASE1, PHASE2 = "check_phase1.sh", "check_phase2.sh"
+PHASE1, PHASE2, PHASE3 = "check_phase1.sh", "check_phase2.sh", "check_phase3.sh"
 FIRST, SECOND = "ab" * 32, "cd" * 32
 
 GIT = """#!/bin/sh
@@ -27,6 +27,11 @@ case "$*" in
      echo "  000001-synthetic-ab (seed=7)"; echo "  000002-synthetic-cd"
      echo "    raw/000001-boc-ab/rates.json 12";;
   *"pitstore repro"*) for last; do :; done; mkdir -p "$last"; echo "$REPRO" > "$last/result";;
+  *"pitstore bench"*) echo "| Question | First, ms |";;
+  *"pitstore materialize"*) if [ $(grep -c "pitstore materialize" "$CALLS") = 1 ]
+     then echo "snapshot ab: calculated 3, already there 0"; else echo "$AGAIN"; fi;;
+  *"pitstore query"*) for last; do :; done
+     if grep -q "pitstore materialize" "$CALLS"; then echo "$STORED"; else echo same; fi > "$last";;
   *"pitstore serve"*) echo "$$" > "$CALLS.server"; exec sleep 60;;
   *client_demo*) echo "Snapshot $SERVED";;
 esac
@@ -51,6 +56,8 @@ class Run:
             "REPRO": "same",
             "ON_S3": SECOND,
             "SERVED": SECOND,
+            "AGAIN": "snapshot ab: calculated 0, already there 3",
+            "STORED": "same",
         }
         self.result = subprocess.run(
             ["bash", str(SCRIPTS / script), *arguments],
@@ -93,6 +100,16 @@ def test_the_platform_parts_pass(tmp_path: Path) -> None:
     assert left == set()
 
 
+def test_the_last_parts_pass(tmp_path: Path) -> None:
+    run = Run(tmp_path, PHASE3)
+    assert run.result.returncode == 0, run.result.stdout
+    assert run.failed == []
+    assert len(run.passed) == 9
+    assert "ingest synthetic --seed 1 --entities 1000 --years 25" in run.calls
+    assert "pytest -q tests/test_materialize.py" in run.calls
+    assert {path.name for path in tmp_path.iterdir()} == {"calls", *PROGRAMS}
+
+
 def test_only_its_own_server_is_taken_down(tmp_path: Path) -> None:
     run = Run(tmp_path, PHASE2, BROKEN="compose up")
     assert run.result.returncode == 1
@@ -104,11 +121,12 @@ def test_only_its_own_server_is_taken_down(tmp_path: Path) -> None:
     assert any("compose down" in line for line in docker)
 
 
-@pytest.mark.parametrize("script", [PHASE1, PHASE2])
+@pytest.mark.parametrize("script", [PHASE1, PHASE2, PHASE3])
 def test_a_missing_command_fails_and_the_rest_goes_on(tmp_path: Path, script: str) -> None:
     broken, last = {
         PHASE1: ("pitstore qa", "lookahead_trap_demo"),
         PHASE2: ("pitstore lineage", "docker compose down"),
+        PHASE3: ("pitstore bench", "tests/test_materialize.py"),
     }[script]
     run = Run(tmp_path, script, BROKEN=broken)
     assert run.result.returncode == 1
@@ -131,6 +149,9 @@ def test_a_missing_command_fails_and_the_rest_goes_on(tmp_path: Path, script: st
         (PHASE2, {"VERDICT": "2 problems"}, "snapshot verify --root s3://pitstore/store"),
         (PHASE2, {"SERVED": FIRST}, "client_demo.py"),
         (PHASE2, {"BROKEN": "snapshot diff"}, "snapshot diff"),
+        (PHASE3, {"BROKEN": "tests/test_materialize.py"}, "tests/test_materialize.py"),
+        (PHASE3, {"STORED": "another answer"}, "cmp"),
+        (PHASE3, {"AGAIN": "snapshot ab: calculated 3, already there 0"}, "calculated 0"),
     ],
 )
 def test_what_counts_as_a_failure(
@@ -156,7 +177,7 @@ def test_raw_files_need_a_real_source(tmp_path: Path) -> None:
     assert len(live.passed) == 15
 
 
-@pytest.mark.parametrize("script", [PHASE1, PHASE2])
+@pytest.mark.parametrize("script", [PHASE1, PHASE2, PHASE3])
 def test_unknown_options_are_refused(tmp_path: Path, script: str) -> None:
     run = Run(tmp_path, script, "--lvie")
     assert run.result.returncode == 2

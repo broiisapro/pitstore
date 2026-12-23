@@ -101,7 +101,7 @@ It doesn't cover the rest of pitstore, Polars, NumPy or `exchange_calendars`.
 
 ### Stored features
 
-`materialize` works features out for every entity in a snapshot and keeps the values in the store. `evaluate_stored` gives the same answer as `evaluate`, to the last bit, but reads what's stored and calculates only the rest.
+`materialize` works features out for every entity in a snapshot and keeps the values in the store. `evaluate_stored` gives the same answer as `evaluate`, to the last bit, but reads what's stored and calculates only the rest. `PitStore.features`, `pitstore query` and the web API do the same by themselves. `repro` and `lineage` always calculate.
 
 ```python
 from datetime import UTC, datetime
