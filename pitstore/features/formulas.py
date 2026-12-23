@@ -43,10 +43,10 @@ def formula(
         def history(view: AsOfView, entity: str, start: date, end: date) -> pl.DataFrame:
             return _history(made, view, entity, start, end)
 
-        feature(name=name, inputs=sorted(made.needs()))(newest)
+        feature(name=name, inputs=tuple(made.needs()))(newest)
         FORMULAS[name] = made
         if series:
-            HISTORIES[name] = History(tuple(sorted(made.needs())), history)
+            HISTORIES[name] = History(tuple(made.needs()), history)
         return function
 
     return register

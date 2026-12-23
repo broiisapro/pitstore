@@ -38,6 +38,14 @@ def test_the_graph_comes_from_the_declared_inputs() -> None:
     }  # fmt: skip
 
 
+def test_inputs_keep_the_order_they_were_declared_in() -> None:
+    assert REGISTRY.get("ret_1d").inputs == ("close", "split", "dividend")
+    market_cap = ("close", "shares_outstanding", "split")
+    assert REGISTRY.get("mkt_cap").inputs == market_cap
+    assert REGISTRY.get("book_to_market").inputs == (*market_cap, "book_equity")
+    assert REGISTRY.get("earnings_yield").inputs == (*market_cap, "net_income_fy")
+
+
 def test_the_order_is_fixed_and_puts_what_is_used_first() -> None:
     whole = in_order()
     assert sorted(whole) == NAMES

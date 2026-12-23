@@ -34,12 +34,12 @@ def mkt_cap(panel: Panel) -> Matrix:
     return np.where(caps > 0, caps, np.nan)
 
 
-@formula("book_to_market", ("book_equity", "mkt_cap"))
+@formula("book_to_market", ("mkt_cap", "book_equity"))
 def book_to_market(panel: Panel) -> Matrix:
     return _reported(panel, "book_equity") / panel.feature("mkt_cap")
 
 
-@formula("earnings_yield", ("net_income_fy", "mkt_cap"))
+@formula("earnings_yield", ("mkt_cap", "net_income_fy"))
 def earnings_yield(panel: Panel) -> Matrix:
     return _reported(panel, "net_income_fy") / panel.feature("mkt_cap")
 

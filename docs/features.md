@@ -87,7 +87,7 @@ An input is a stored field or another feature. `book_to_market` and `earnings_yi
 from pitstore.features.formulas import formula
 
 
-@formula("book_to_market", ("book_equity", "mkt_cap"))
+@formula("book_to_market", ("mkt_cap", "book_equity"))
 def book_to_market(panel): ...
 ```
 

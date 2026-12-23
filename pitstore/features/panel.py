@@ -46,7 +46,7 @@ class Formula(NamedTuple):
 
     def needs(self) -> dict[str, int]:
         """Every stored field it reads, itself or through another formula, and how many
-        sessions back."""
+        sessions back. They're in the order they were declared in."""
         found: dict[str, int] = {}
         for one in self.inputs:
             below = FORMULAS[one].needs() if one in self.uses else {one: 0}
