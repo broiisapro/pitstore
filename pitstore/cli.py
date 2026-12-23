@@ -7,6 +7,7 @@ read, 2 means the command was used wrongly.
 
 import os
 from collections.abc import Iterator
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -15,7 +16,7 @@ import pyarrow as pa
 import typer
 from typer.core import TyperGroup
 
-from pitstore import qa, repro, synthetic
+from pitstore import bench, qa, repro, synthetic
 from pitstore.errors import (
     AmbiguousSnapshot,
     NaiveTime,
@@ -23,6 +24,7 @@ from pitstore.errors import (
     SnapshotNotFound,
     UnknownField,
 )
+from pitstore.features.materialize import materialize as store_features
 from pitstore.ingest import InvalidOption, open_source
 from pitstore.ingest.sec import MissingUserAgent
 from pitstore.ingest.tiingo import MissingKey
@@ -299,12 +301,7 @@ def query(
     """Answer a question with what was known at a moment."""
     if (universe is None) == (entities is None):
         raise typer.BadParameter("name either --universe or --entities")
-    try:
-        moment = to_utc(asof)
-    except NaiveTime:
-        raise
-    except ValueError as error:
-        raise typer.BadParameter(str(error), param_hint="--asof") from error
+    moment = _moment(asof)
     _open(root, config)
     store = PitStore(root, config=config)
     snapshot_id = store.resolve(chosen)
@@ -321,6 +318,31 @@ def query(
     else:
         Path(out).write_bytes(to_file(result, out))
     typer.echo(f"{result.height} rows from snapshot {snapshot_id}", err=True)
+
+
+@app.command("materialize")
+def materialize(
+    root: Root,
+    fields: Annotated[str, typer.Option(help="Features to store: ret_21d,vol_63d.")],
+    asof: Annotated[str, typer.Option(help="One or more moments, such as 2018-06-29T22:00:00Z.")],
+    chosen: Snapshot = None,
+    config: Config = None,
+) -> None:
+    """Store features for every entity, so that queries don't calculate them again."""
+    storage = _open(root, config)
+    moments = [_moment(text) for text in _names(asof, "--asof")]
+    typer.echo(store_features(storage, _names(fields, "--fields"), moments, snapshot=chosen))
+
+
+@app.command("bench")
+def benchmark(root: Root) -> None:
+    """Time typical questions on a store with synthetic data. Takes a minute or less."""
+    _open(root)
+    try:
+        rows = bench.run(root)
+    except ValueError as error:
+        raise typer.BadParameter(str(error), param_hint="--root") from error
+    typer.echo(bench.as_markdown(rows))
 
 
 Question = Annotated[
@@ -360,6 +382,15 @@ def serve(
     _open(root).resolve(None)
     typer.echo(f"serving on http://127.0.0.1:{port} until you press Ctrl-C", err=True)
     run_server(root, port=port)
+
+
+def _moment(text: str) -> datetime:
+    try:
+        return to_utc(text)
+    except NaiveTime:
+        raise
+    except ValueError as error:
+        raise typer.BadParameter(str(error), param_hint="--asof") from error
 
 
 def _names(text: str, option: str) -> list[str]:
