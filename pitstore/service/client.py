@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 from datetime import date, datetime
+from operator import index
 from types import TracebackType
 from typing import Any, Self
 
@@ -61,7 +62,7 @@ class PitClient:
             universe=universe,
             entities=None if entities is None else as_names(entities),
             snapshot=snapshot,
-            lookback=lookback,
+            lookback=None if lookback is None else index(lookback),  # also numpy's integers
         )
 
     def history(

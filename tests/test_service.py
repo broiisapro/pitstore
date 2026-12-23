@@ -2,7 +2,10 @@
 
 import json
 import re
+import threading
+import tracemalloc
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -13,6 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 from polars.testing import assert_frame_equal
 
+from pitstore.calendars import CalendarError
 from pitstore.service import server
 from pitstore.service.server import ARROW_STREAM, SNAPSHOT_HEADER, Limits, create_app, make_server
 from pitstore.storage import open_storage
@@ -151,20 +155,25 @@ class Counting:
         return pl.DataFrame({"entity_id": entities, "close": [1.0] * len(entities)})
 
 
-def test_a_part_is_worked_out_only_when_the_one_before_was_sent() -> None:
+def test_all_parts_are_worked_out_before_the_answer_starts() -> None:
     pit = Counting()
-    question = server.FeaturesQuestion(
-        entities=[f"E{n:05}" for n in range(2000)], fields=["close"], asof=ASOF
-    )
+    names = [f"E{n:05}" for n in range(2000)]
+    question = server.FeaturesQuestion(entities=names, fields=["close"], asof=ASOF)
     answer = server.answer_features(pit, question, Limits())  # type: ignore[arg-type]
-    parts = iter(answer.parts)
-    assert pit.asked == [500]  # the first one, so that a mistake is found before the answer starts
-    next(parts)
-    assert pit.asked == [500]
-    next(parts)
-    assert pit.asked == [500, 500]
-    assert sum(1 for _ in parts) == 3  # two more, and the end of the stream
     assert pit.asked == [500] * 4
+    with answer.stream:
+        assert [batch.num_rows for batch in batches(answer.stream.read())] == [500] * 4
+
+
+def test_a_mistake_that_shows_in_a_later_part_is_still_refused() -> None:
+    class Late(Counting):
+        def features(self, *, entities: list[str], **question: Any) -> pl.DataFrame:
+            if "E00700" in entities:
+                raise CalendarError("252 sessions before 1960-03-03 is unknown")
+            return super().features(entities=entities, **question)
+
+    question = {"entities": [f"E{n:05}" for n in range(2000)], "fields": ["close"], "asof": ASOF}
+    assert "252 sessions" in refusal(client(Late()), "/v1/features", question)
 
 
 # Refusals
@@ -197,7 +206,7 @@ def refusal(web: TestClient, path: str, question: Any) -> str:
         ({"snapshot": "short"}, "Snapshot"),
         ({"lookback": -1}, "lookback"),
         ({"lookback": "many"}, "lookback"),
-        ({"lookback": 10**30}, "lookback"),
+        ({"lookback": 5.5}, "lookback"),
         ({"root": "/etc"}, "root"),
         ({"store": "other"}, "store"),
     ],
@@ -234,6 +243,77 @@ def test_a_question_that_is_not_json(web: TestClient) -> None:
     answer = web.post("/v1/features", content=b"{", headers=headers)
     assert answer.status_code == 422
     assert "JSON" in answer.json()["detail"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b'{"asof": "\xff"}',
+        b'{"lookback": ' + b"9" * 5000 + b"}",
+        b"[" * 100_000,
+    ],
+)
+def test_a_question_that_cannot_be_read(web: TestClient, body: bytes) -> None:
+    headers = {"content-type": "application/json"}
+    answer = web.post("/v1/features", content=body, headers=headers)
+    assert answer.status_code == 422, answer.text
+    assert set(answer.json()) == {"error", "detail"}
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        FEATURES | {"entities": [1] * 300_000},
+        FEATURES | {"fields": [None] * 150_000},
+        FEATURES | {f"x{number}": 1 for number in range(60_000)},
+        FEATURES | {"y" * 900_000: 1},
+        FEATURES | {"asof": "z" * 900_000},
+        FEATURES | {"universe": "z" * 900_000},
+    ],
+)
+def test_a_wrong_question_gets_a_short_and_cheap_answer(
+    web: TestClient, question: dict[str, Any]
+) -> None:
+    body = json.dumps(question).encode()
+    assert len(body) < server.LARGEST_QUESTION
+    headers = {"content-type": "application/json"}
+    tracemalloc.start()
+    try:
+        answer = web.post("/v1/features", content=body, headers=headers)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert answer.status_code == 422
+    assert len(answer.content) < 2_000
+    assert peak < 40_000_000
+
+
+def test_repeated_fields_count_once(web: TestClient, pit: PitStore) -> None:
+    question = FEATURES | {"fields": ["close"] * 101}
+    answer = web.post("/v1/features", json=question)
+    assert_frame_equal(frame(answer.content), pit.features(**question))
+
+
+def test_only_so_many_questions_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(server, "QUESTIONS_AT_ONCE", 1)
+    started, finish = threading.Event(), threading.Event()
+
+    class Slow(Counting):
+        def features(self, *, entities: list[str], **question: Any) -> pl.DataFrame:
+            started.set()
+            assert finish.wait(30)
+            return super().features(entities=entities, **question)
+
+    question = {"entities": ["A"], "fields": ["close"], "asof": ASOF}
+    with client(Slow()) as web, ThreadPoolExecutor(1) as pool:
+        first = pool.submit(web.post, "/v1/features", json=question)
+        assert started.wait(30)
+        second = web.post("/v1/features", json=question)
+        finish.set()
+        assert second.status_code == 503
+        assert set(second.json()) == {"error", "detail"}
+        assert first.result().status_code == 200
+        assert web.post("/v1/features", json=question).status_code == 200
 
 
 def test_half_a_character_is_not_a_name(web: TestClient) -> None:
