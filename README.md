@@ -55,7 +55,7 @@ uv run pitstore build --root ./store
 42404bc3f87ebee66bed9082d0449935dbea214c1538f7ae3c20f3006ed49d1b
 ```
 
-Then ask it:
+Then start Python with `uv run python`, so that it finds pitstore, and ask it:
 
 ```python
 from datetime import date

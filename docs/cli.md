@@ -64,7 +64,7 @@ The same question about the same snapshot gives the same files, byte for byte, i
 | `query.yaml` | The question, always written the same way |
 | `snapshot.txt` | The full id of the snapshot |
 
-`repro` hashes every file of the snapshot first and stops if one was changed. It replaces its own files from an earlier run, and refuses a folder that holds anything else.
+`repro` hashes every file of the snapshot first and stops if one was changed. It replaces its own files from an earlier run, and refuses a folder that holds anything else. Only Finder's `.DS_Store` is ignored; it stays there, and `diff -r` shows it.
 
 The question is a YAML file, like [`examples/momentum_query.yaml`](../examples/momentum_query.yaml):
 

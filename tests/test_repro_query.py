@@ -132,6 +132,40 @@ def test_never_mixes_with_other_files(tmp_path: Path) -> None:
     assert tree(tmp_path / "a" / "b")["result.csv"] == b"newer"
 
 
+def test_writes_again_after_finder_looked_into_the_folder(
+    store: tuple[Path, str], tmp_path: Path
+) -> None:
+    root, snapshot = store
+    command = (
+        f"pitstore repro --root {root} --snapshot {snapshot} --query {EXAMPLE}"
+        f" --out {tmp_path}/run1"
+    )
+    assert pitstore(command).exit_code == 0
+    first = tree(tmp_path / "run1")
+    (tmp_path / "run1" / ".DS_Store").write_bytes(b"Finder's")
+    (tmp_path / "run1" / "result.csv").write_bytes(b"old")
+    result = pitstore(command)
+    assert (result.exit_code, result.stderr) == (0, "")
+    assert tree(tmp_path / "run1") == first | {".DS_Store": b"Finder's"}
+    (tmp_path / "run1" / ".hidden").write_bytes(b"mine")
+    result = pitstore(command)
+    assert result.exit_code == 2
+    assert ".hidden" in result.stderr
+
+
+@pytest.mark.parametrize("out", ["taken", "taken/run1"])
+def test_out_must_be_a_folder(store: tuple[Path, str], tmp_path: Path, out: str) -> None:
+    root, snapshot = store
+    (tmp_path / "taken").write_text("mine")
+    result = pitstore(
+        f"pitstore repro --root {root} --snapshot {snapshot} --query {EXAMPLE}"
+        f" --out {tmp_path}/{out}"
+    )
+    assert (result.exit_code, result.stdout) == (2, "")
+    assert f"{tmp_path}/taken is a file, and results need a folder" in result.stderr
+    assert (tmp_path / "taken").read_text() == "mine"
+
+
 # Reading a query
 
 

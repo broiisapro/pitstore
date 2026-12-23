@@ -5,7 +5,15 @@ from pitstore.corpactions.adjust import (
     adjusted_closes,
     newest_sessions,
     session_grid,
+    stored_closes,
     total_return_index,
 )
 
-__all__ = ["adjust", "adjusted_closes", "newest_sessions", "session_grid", "total_return_index"]
+__all__ = [
+    "adjust",
+    "adjusted_closes",
+    "newest_sessions",
+    "session_grid",
+    "stored_closes",
+    "total_return_index",
+]

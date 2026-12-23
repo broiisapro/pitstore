@@ -1,0 +1,25 @@
+# An S3 server on this computer, for trying and testing stores on S3.
+#
+#   docker compose up -d --wait s3
+#   docker compose down
+#
+# Everything in it is gone after `down`. The credentials protect nothing: they're public,
+# and the port is only open to this computer. Never use them anywhere else.
+name: pitstore
+
+services:
+  s3:
+    # SeaweedFS 4.59, for ARM and x64
+    image: chrislusf/seaweedfs:4.59@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef
+    command: [mini, -dir=/data, -webdav=false, -admin.ui=false]
+    environment:
+      AWS_ACCESS_KEY_ID: local-test-only
+      AWS_SECRET_ACCESS_KEY: local-test-only
+      S3_BUCKET: pitstore
+    ports: ["127.0.0.1:8333:8333"]
+    tmpfs: [/data]
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:8333/healthz"]
+      interval: 1s
+      timeout: 2s
+      retries: 60

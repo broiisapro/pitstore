@@ -99,14 +99,46 @@ jobs:
           found = config_file('universe_us_large.yaml')
           assert 'site-packages' in str(found), found
           print(len(yaml.safe_load(found.read_text())['companies']), 'companies in', found)
+          print(yaml.safe_load(config_file('s3.yaml').read_text()))
           "
+      # Without the extra packages of `pitstore[serve]`, every other command still works.
+      - name: Start the installed command
+        working-directory: ${{ runner.temp }}
+        run: uv run --no-project --isolated --python 3.12 --with wheel/*.whl pitstore --help
+
+  # The storage tests again, on the S3 server of `compose.yaml`.
+  s3:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PITSTORE_TEST_S3: configs/s3.yaml
+      # Public and only good for the local server, see compose.yaml.
+      AWS_ACCESS_KEY_ID: local-test-only
+      AWS_SECRET_ACCESS_KEY: local-test-only
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv sync --frozen
+      - run: docker compose up -d --wait s3
+      - run: uv run --frozen pytest -q tests/core/test_local_s3.py tests/test_storage*.py tests/test_snapshot*.py
+      - if: failure()
+        run: docker compose logs s3
+      - if: always()
+        run: docker compose down
 
   # The one check that branch protection asks for. GitHub counts a skipped job as
   # passed, so this one always runs and looks at every result itself. It is red on
   # a draft, where the other jobs are skipped.
   required:
     if: always()
-    needs: [lint, types, tests, wheel]
+    needs: [lint, types, tests, wheel, s3]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
