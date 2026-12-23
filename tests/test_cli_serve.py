@@ -86,7 +86,17 @@ def test_a_taken_port(port: int) -> None:
         command = [SCRIPT, "serve", "--root", "./store", "--port", str(port)]
         done = subprocess.run(command, capture_output=True, text=True, check=False, timeout=60)
     assert (done.returncode, done.stdout) == (1, "")
-    assert f"error: can't listen on 127.0.0.1:{port}" in done.stderr
+    assert done.stderr.startswith(f"error: can't listen on 127.0.0.1:{port}")
+    assert len(done.stderr.splitlines()) == 1
+
+
+def test_without_the_extra_packages() -> None:
+    code = "import sys; sys.modules['fastapi'] = None; from pitstore.cli import app; app()"
+    command = [sys.executable, "-c", code, "serve", "--root", "./store"]
+    done = subprocess.run(command, capture_output=True, text=True, check=False, timeout=60)
+    assert (done.returncode, done.stdout) == (1, "")
+    assert done.stderr.startswith("error: the web API needs more packages")
+    assert len(done.stderr.splitlines()) == 1
 
 
 @pytest.mark.parametrize(

@@ -292,8 +292,23 @@ def test_serve_reads_the_settings(tmp_path: Path) -> None:
 
 def test_a_port_that_is_taken(url: str, root: Path) -> None:
     port = int(url.rpartition(":")[2])
+    ready: list[str] = []
     with pytest.raises(ServiceError, match=f"{port}.*in use"):
-        serve(root, port=port)
+        serve(root, port=port, when_ready=ready.append)
+    assert ready == []
+
+
+def test_when_it_is_ready_it_can_be_reached(root: Path) -> None:
+    class Stop(Exception):
+        """Ends the server before it answers anything."""
+
+    def reach(address: str) -> None:
+        host, port = address.removeprefix("http://").split(":")
+        socket.create_connection((host, int(port)), timeout=5).close()
+        raise Stop
+
+    with pytest.raises(Stop):
+        serve(root, port=0, when_ready=reach)
 
 
 def test_a_port_that_does_not_exist(root: Path) -> None:
