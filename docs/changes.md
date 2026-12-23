@@ -26,7 +26,7 @@ Version 1.0.0 already had all of these but `materialize` in Python.
 
 **Macs with Apple silicon**
 
-- pitstore doesn't start on a Python built for Intel, because [Polars can lose data under Rosetta](cli.md#under-rosetta) without an error. Version 1.0.0 is affected too and doesn't say so. If `python -c "import platform; print(platform.machine())"` prints `x86_64` on such a Mac, make the environment again with a native Python and work your results out again. A store can be checked with `snapshot verify` and `qa`.
+- pitstore doesn't start on a Python built for Intel, because [Polars can lose data under Rosetta](cli.md#under-rosetta) without an error. Version 1.0.0 is affected too and doesn't say so. If `python -c "import platform; print(platform.machine())"` prints `x86_64` on such a Mac, make the environment again with a native Python and work your results out again. Rows are stored without Polars, so the store can stay. To make sure, ingest the same data into an empty folder and build: the snapshot id should be the same.
 
 **Checks**
 
