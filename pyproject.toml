@@ -67,7 +67,17 @@ packages = ["pitstore"]
 "configs/universe_us_large.yaml" = "pitstore/universe_us_large.yaml"
 
 [tool.hatch.build.targets.sdist]
-include = ["/pitstore", "/configs", "/tests", "/README.md", "/LICENSE", "/pyproject.toml"]
+include = [
+    "/pitstore",
+    "/configs",
+    "/docs",
+    "/examples",
+    "/tests",
+    "/.env.example",
+    "/README.md",
+    "/LICENSE",
+    "/pyproject.toml",
+]
 
 [tool.uv]
 required-version = ">=0.13.1"
