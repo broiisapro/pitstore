@@ -1,0 +1,111 @@
+name: Release
+
+# A `v*` tag makes a draft release, which a person reads and publishes. Started by
+# hand, or by a pull request that changes how a release is made, it does everything
+# except that: a dry run.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+  pull_request:
+    paths: [.github/workflows/release.yml, pyproject.toml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+env:
+  UV_VERSION: "0.13.1"
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+
+      - name: The tag fits the version and is on main
+        if: github.event_name == 'push'
+        run: |
+          test "$GITHUB_REF_NAME" = "v$(uv version --short)"
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+
+      - name: Build the source package, and the wheel from it
+        run: uv build --out-dir "$RUNNER_TEMP/release"
+
+      # From here on nothing comes from the project's own environment.
+      - name: Install the wheel in a clean environment
+        working-directory: ${{ runner.temp }}
+        run: |
+          uv venv --python 3.12 clean
+          uv pip install --python clean release/*.whl
+          clean/bin/pitstore --help
+
+      - name: Run the example study with the installed wheel
+        working-directory: ${{ runner.temp }}
+        run: |
+          clean/bin/pitstore ingest synthetic --seed 7 --entities 200 --years 15 --root store
+          id=$(clean/bin/pitstore build --root store)
+          # The same id as on the README, or this wheel stores data differently.
+          grep -qxF "$id" "$GITHUB_WORKSPACE/README.md"
+          cp "$GITHUB_WORKSPACE/examples/momentum_study.py" .
+          clean/bin/python -I momentum_study.py --root store --snapshot "$id" --out momentum-study
+          tar -czf release/momentum-study.tar.gz momentum-study
+
+      - name: Write the notes and the checksums
+        working-directory: ${{ runner.temp }}
+        run: |
+          # shellcheck disable=SC2016 # the backticks are Markdown
+          {
+            echo 'Install the wheel with Python 3.12: `uv pip install <file>.whl`. The [README]('"$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/README.md"') shows what it does.'
+            echo
+            echo '`momentum-study.tar.gz` is the output of `examples/momentum_study.py`, made with this wheel:'
+            echo
+            echo '```text'
+            cat momentum-study/summary.txt
+            echo '```'
+          } > notes.md
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
+          cd release
+          rm -f .gitignore
+          sha256sum -- * | tee "$RUNNER_TEMP/SHA256SUMS"
+          mv "$RUNNER_TEMP/SHA256SUMS" .
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: |
+            ${{ runner.temp }}/release
+            ${{ runner.temp }}/notes.md
+          if-no-files-found: error
+
+  # The only job that may write, and it runs nothing from the project.
+  draft:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+      - run: sha256sum --check SHA256SUMS
+        working-directory: release
+      - name: Make a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release/* --draft --verify-tag \
+            --title "pitstore $GITHUB_REF_NAME" --notes-file notes.md
