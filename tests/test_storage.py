@@ -14,12 +14,12 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pytest
 
-from pitstore.errors import InvalidPath, InvalidRows, UnknownField
+from pitstore.errors import InvalidPath, InvalidRows, SnapshotNotFound, UnknownField
 from pitstore.layout import parse_data_path
 from pitstore.manifest import canonical_json
 from pitstore.model import SCHEMA, SORT_KEY, SOURCE_SCHEMA, group_of
 from pitstore.parquet import read_table, rows_digest, write_table
-from pitstore.storage import StoreLocked, open_storage
+from pitstore.storage import DamagedStore, StoreLocked, open_storage
 from pitstore.storage import s3 as s3_module
 from pitstore.storage.files import LocalFiles
 from pitstore.synthetic import generate
@@ -121,6 +121,19 @@ def test_the_record_names_everything_and_nothing_else(place: Place, rows: pa.Tab
     assert (place / f"raw/{ingest_id}/daily/one.json").read_bytes() == b"{}"
     content = (place / f"ingests/{ingest_id}.json").read_bytes()
     assert content == canonical_json(json.loads(content))
+
+
+def test_a_record_can_be_read(place: Place, rows: pa.Table) -> None:
+    storage = open_at(place)
+    ingest_id = storage.append("synthetic", rows, RAW, SETTINGS)
+    assert storage.record(ingest_id) == record(place, ingest_id)
+    with pytest.raises(SnapshotNotFound, match="000009-synthetic-00000000"):
+        storage.record("000009-synthetic-00000000")
+    with pytest.raises(InvalidPath):
+        storage.record("../LATEST")
+    (place / f"ingests/{ingest_id}.json").write_bytes(b"{}")
+    with pytest.raises(DamagedStore, match=ingest_id):
+        storage.record(ingest_id)
 
 
 def test_folder_and_order_do_not_matter(place: Place, rows: pa.Table) -> None:
@@ -358,15 +371,22 @@ def test_unrelated_files_are_not_ingests(place: Place, rows: pa.Table, other: pa
     assert storage.append("synthetic", other)[:7] == "000002-"
 
 
-def test_the_example_on_the_page(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_example_on_the_page(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     page = (Path(__file__).parents[1] / "docs/storage.md").read_text()
     monkeypatch.chdir(tmp_path)
     names: dict[str, Any] = {}
-    exec(page.split("```python\n", 1)[1].split("```", 1)[0], names)
+    first, comparing = re.findall(r"```python\n(.*?)```", page, re.DOTALL)
+    exec(first, names)
     assert re.findall(r"\d{6}-synthetic-[0-9a-f]{8}", page) == [names["ingest_id"]]
     assert names["storage"].snapshots() == [names["snapshot"]]
     shown = re.findall(r"\b[0-9a-f]{12}\b", page)
     assert shown == [names["snapshot"][:12]]
+    exec(comparing, names)
+    printed = capsys.readouterr().out.splitlines()
+    assert printed[0] == f"from {names['snapshot']}"
+    assert any(line.startswith("facts/price ") for line in printed)
 
 
 def test_a_url_is_not_taken_for_a_folder() -> None:

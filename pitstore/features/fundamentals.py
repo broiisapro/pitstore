@@ -1,68 +1,57 @@
 """Features that compare what a company reported with what the market pays for it."""
 
-from collections.abc import Sequence
-
+import numpy as np
 import polars as pl
 
-from pitstore.features.panel import one_per_entity, recent
-from pitstore.interfaces import AsOfView
-from pitstore.registry import feature
+from pitstore.features.formulas import formula
+from pitstore.features.panel import Matrix, Panel
 
 _MARKET_CAP = ("close", "shares_outstanding", "split")
 
 
-@feature(name="mkt_cap", inputs=_MARKET_CAP)
-def mkt_cap(view: AsOfView, entities: Sequence[str]) -> pl.DataFrame:
-    return _market_cap(view, entities)
-
-
-@feature(name="book_to_market", inputs=(*_MARKET_CAP, "book_equity"))
-def book_to_market(view: AsOfView, entities: Sequence[str]) -> pl.DataFrame:
-    return _over_market_cap(view, entities, "book_equity")
-
-
-@feature(name="earnings_yield", inputs=(*_MARKET_CAP, "net_income_fy"))
-def earnings_yield(view: AsOfView, entities: Sequence[str]) -> pl.DataFrame:
-    return _over_market_cap(view, entities, "net_income_fy")
-
-
-def _over_market_cap(view: AsOfView, entities: Sequence[str], field: str) -> pl.DataFrame:
-    reported = view.latest(entities, [field]).select("entity_id", pl.col("value").alias("part"))
-    both = _market_cap(view, entities).join(reported, on="entity_id", how="left")
-    ratio = both["part"] / both["value"]
-    return one_per_entity(entities, both["entity_id"].to_list(), ratio.fill_null(float("nan")))
-
-
-def _market_cap(view: AsOfView, entities: Sequence[str]) -> pl.DataFrame:
-    """Shares times price, in the same shares. Null unless it's above zero.
+@formula("mkt_cap", _MARKET_CAP)
+def mkt_cap(panel: Panel) -> Matrix:
+    """Shares times price, in the same shares. Unknown unless it's above zero.
 
     A share count from before a split and a price from after it don't belong together, so the
     count is multiplied by every split between its date and the newest close.
     """
-    panel = recent(view, entities, 0)
-    if not panel.entities:
-        return one_per_entity(entities, [], [])
-    prices = panel.newest.with_columns(pl.Series("close", panel.raw("close")[:, -1]))
-    counts = view.latest(entities, ["shares_outstanding"]).select(
-        "entity_id", pl.col("value").alias("shares"), pl.col("valid_from").alias("counted")
-    )
-    known = prices.join(counts, on="entity_id").sort("entity_id")
+    counts = panel.newest.join(panel.latest("shares_outstanding"), on="entity_id", how="left")
     ratios = (
-        view.actions(entities)
-        .filter(pl.col("kind") == "split")
-        .join(known, on="entity_id")
-        .filter(pl.col("ex_date") > pl.col("counted"), pl.col("ex_date") <= pl.col("newest"))
+        panel.splits.join(counts, on="entity_id", suffix="_shares")
+        .filter(pl.col("ex_date") > pl.col("valid_from"), pl.col("ex_date") <= pl.col("newest"))
         .sort("entity_id", "ex_date")
         .group_by("entity_id", maintain_order=True)
         # A ratio that isn't positive is no split, and what the shares became isn't known.
         .agg(
-            pl.when((pl.col("value") > 0).all()).then(pl.col("value").product()).alias("ratio"),
+            pl.when((pl.col("value") > 0).all())
+            .then(pl.col("value").product())
+            .otherwise(float("nan"))
+            .alias("ratio")
         )
-        .with_columns(pl.col("ratio").fill_null(float("nan")))
     )
-    joined = known.join(ratios, on="entity_id", how="left").sort("entity_id")
-    value = pl.col("shares") * pl.col("ratio").fill_null(1.0) * pl.col("close")
-    caps = joined.select("entity_id", pl.when(value > 0).then(value).alias("value"))
-    return one_per_entity(
-        entities, caps["entity_id"].to_list(), caps["value"].fill_null(float("nan"))
-    )
+    joined = counts.join(ratios, on="entity_id", how="left").sort("entity_id")
+    shares = _column(joined["value"]) * _column(joined["ratio"].fill_null(1.0))
+    caps = shares * panel.raw("close")
+    return np.where(caps > 0, caps, np.nan)
+
+
+@formula("book_to_market", (*_MARKET_CAP, "book_equity"))
+def book_to_market(panel: Panel) -> Matrix:
+    return _reported(panel, "book_equity") / mkt_cap(panel)
+
+
+@formula("earnings_yield", (*_MARKET_CAP, "net_income_fy"))
+def earnings_yield(panel: Panel) -> Matrix:
+    return _reported(panel, "net_income_fy") / mkt_cap(panel)
+
+
+def _reported(panel: Panel, field: str) -> Matrix:
+    joined = panel.newest.join(panel.latest(field), on="entity_id", how="left")
+    return _column(joined.sort("entity_id")["value"])
+
+
+def _column(values: pl.Series) -> Matrix:
+    """One value per entity as a matrix of one session. Null becomes NaN."""
+    numbers: Matrix = values.fill_null(float("nan")).to_numpy()
+    return numbers.reshape(-1, 1)

@@ -2,11 +2,20 @@
 
 from pathlib import Path
 
+from pitstore.storage.compare import FieldDiff, SnapshotDiff, diff
 from pitstore.storage.files import LocalFiles
 from pitstore.storage.s3 import SCHEME, StoreLocked, open_s3
 from pitstore.storage.store import DamagedStore, Store
 
-__all__ = ["DamagedStore", "Store", "StoreLocked", "open_storage"]
+__all__ = [
+    "DamagedStore",
+    "FieldDiff",
+    "SnapshotDiff",
+    "Store",
+    "StoreLocked",
+    "diff",
+    "open_storage",
+]
 
 
 def open_storage(root: str, config: str | Path | None = None) -> Store:
