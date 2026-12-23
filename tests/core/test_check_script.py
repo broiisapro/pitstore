@@ -23,7 +23,8 @@ case "$*" in
   *"pitstore build"*) if grep -q -- "--seed 8" "$CALLS"; then echo {SECOND}; else echo {FIRST}; fi;;
   *"snapshot verify"*) echo "$VERDICT";;
   *"snapshot diff"*) echo "63 files added, 0 removed";;
-  *"pitstore lineage"*) printf '  mkt_cap: close\\n  000001-synthetic-ab (seed=7)\\n  000002-synthetic-cd\\n'
+  *"pitstore lineage"*) echo "  mkt_cap: close"
+     echo "  000001-synthetic-ab (seed=7)"; echo "  000002-synthetic-cd"
      echo "    raw/000001-boc-ab/rates.json 12";;
   *"pitstore repro"*) for last; do :; done; mkdir -p "$last"; echo "$REPRO" > "$last/result";;
   *"pitstore serve"*) echo "$$" > "$CALLS.server"; exec sleep 60;;
