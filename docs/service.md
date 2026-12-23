@@ -1,0 +1,75 @@
+# The web API
+
+For programs that aren't written in Python, or don't have the files of a store. It answers the same two questions as [`PitStore`](queries.md) with the same values.
+
+```bash
+uv sync --extra serve
+uv run python -c "from pitstore.service import serve; serve('./store')"
+```
+
+The server listens on `127.0.0.1`, port 8808. It can't be reached from another machine, and there is no setting for that: it has no accounts and no encryption. The store is chosen when it starts, and nothing in a request can name another one.
+
+## From Python
+
+`PitClient` has `features` and `history` with the arguments of `PitStore`, and raises the same errors for the same mistakes. It needs no extra packages.
+
+```python
+from pitstore.service import PitClient
+
+with PitClient("http://127.0.0.1:8808") as pit:
+    pit.features(universe="synth_all", fields=["close_adj", "ret_21d"], asof="2018-06-29T22:00:00Z")
+    pit.history("SYN000001", "close_adj", "2018-06-25", "2018-06-29", asof="2018-06-29T22:00:00Z")
+    pit.snapshot_id  # where the last answer came from
+```
+
+`examples/client_demo.py` asks both on synthetic data and prints the tables. If the server can't be reached or its answer breaks off, that's a `ServiceError`, never a shorter table.
+
+## From anything else
+
+| Request | Needed | Optional |
+|---|---|---|
+| `POST /v1/features` | `fields`, `asof`, and `universe` or `entities` | `snapshot`, `lookback` |
+| `POST /v1/history` | `entity`, `field`, `start`, `end`, `asof` | `snapshot` |
+
+```bash
+curl -X POST http://127.0.0.1:8808/v1/history \
+  -H 'content-type: application/json' \
+  -d '{"entity": "SYN000001", "field": "close", "start": "2018-06-25",
+       "end": "2018-06-29", "asof": "2018-06-29T22:00:00Z"}' \
+  -o closes.arrows
+```
+
+The body is JSON. The answer is an Arrow IPC stream (`application/vnd.apache.arrow.stream`), which Arrow libraries in most languages can read. The columns are those of `PitStore`.
+
+The header `X-Pitstore-Snapshot` has the full id of the snapshot that answered. Send it back as `snapshot` to get the same answer after a new build.
+
+An Arrow stream ends with the eight bytes `FF FF FF FF 00 00 00 00`. Some readers accept one that stops earlier, so check that your HTTP library reports broken connections, or look for those bytes.
+
+### Refusals
+
+| Status | Meaning |
+|---|---|
+| 422 | The question is wrong. The body is `{"error": "UnknownField", "detail": "unknown field 'clsoe'; there are ..."}` |
+| 413 | The question is longer than 1,000,000 bytes |
+| 400 | The request names another host than `127.0.0.1` or `localhost` |
+| 503 | 32 requests are being answered already |
+| 500 | Trouble inside. The server's own output says what |
+
+`error` is one of `AmbiguousSnapshot`, `CalendarError`, `NaiveTime`, `NoHistory`, `NotAList`, `SnapshotNotFound`, `UnknownField` and `ValueError`. Options that don't exist are refused as well, not ignored.
+
+## Limits
+
+One question can ask for 10,000 entities, 100 fields and 40,000 days at most. A universe with more members than that is refused too.
+
+A cross-section is worked out for 500 entities at a time, and the next 500 only once the last part was sent. So the memory needed depends on the parts and not on the whole answer. Measured with made-up numbers in place of a store, to see the server alone, and with higher limits than usual:
+
+| Answer | Memory of the server, at most |
+|---|---|
+| none yet | 161 MB |
+| 7 MB | 190 MB |
+| 65 MB | 200 MB |
+| 260 MB | 208 MB |
+
+This was on 22 December 2026 on an Apple M5, sampled while the answer was read. A series of one entity is worked out at once, because even 100 years of days are only about 1 MB.
+
+The first part is worked out before the answer starts, so a wrong question always gets a refusal. If something breaks later, the server cuts the connection.
