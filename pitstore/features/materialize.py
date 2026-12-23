@@ -1,8 +1,9 @@
 """Keeps the values of features in the store, so that they're worked out once.
 
 A stored value is found by a key made of everything it depends on: the snapshot, the moment,
-the code and the versions of the libraries. When one of those changes the key does too, so
-an old value isn't found any more and never has to be thrown away.
+the code of the feature, the code that reads the store and the versions of the libraries. When
+one of those changes the key does too, so an old value isn't found any more and never has to be
+thrown away.
 """
 
 import hashlib
@@ -19,7 +20,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 from pitstore.errors import NotAList
-from pitstore.features.code import code_hash
+from pitstore.features.code import code_hash, reading_hash
 from pitstore.features.evaluation import evaluate
 from pitstore.interfaces import AsOfView, as_names
 from pitstore.layout import GROUPS
@@ -27,8 +28,9 @@ from pitstore.policies import to_utc
 from pitstore.query import Datasets, SnapshotView, connect
 from pitstore.registry import REGISTRY
 
+_LIBRARIES = ("duckdb", "exchange_calendars", "numpy", "pitstore", "polars", "pyarrow")
 _MADE_WITH = {
-    **{name: version(name) for name in ("exchange_calendars", "numpy", "pitstore", "polars")},
+    **{name: version(name) for name in _LIBRARIES},
     # NumPy's logarithm may differ in the last bit between kinds of processor.
     "machine": f"{platform.system()} {platform.machine()}",
 }
@@ -135,6 +137,7 @@ def derived_key(name: str, snapshot_id: str, asof: datetime) -> str:
         "asof": to_utc(asof).isoformat(),
         "code": code_hash(name),
         "made_with": _MADE_WITH,
+        "reading": reading_hash(),
         "snapshot": snapshot_id,
     }
     return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()

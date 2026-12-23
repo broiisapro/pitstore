@@ -8,6 +8,9 @@ that use it and of no other. Comments, docstrings and layout don't count.
 Names are followed, not values, so code whose names can't be followed is refused. If in doubt
 something is counted that isn't used: that costs a calculation, while missing something
 would give a wrong answer.
+
+The code that reads the store isn't followed name by name. Every feature gets its rows through
+it, so `reading_code` gives whole modules, and a change to one of them concerns every feature.
 """
 
 import ast
@@ -25,6 +28,8 @@ from pitstore.registry import REGISTRY
 _PACKAGES = ("pitstore.features", "pitstore.corpactions")
 _MODULES = ("pitstore.calendars",)
 _EVALUATE = ("pitstore.features.evaluation", "evaluate")
+_READS_THE_STORE = ("pitstore.query", "pitstore.registry", "pitstore.storage")
+_KEEPS_VALUES = "pitstore.features.materialize"
 _HIDES_NAMES = frozenset(
     {"__import__", "delattr", "eval", "exec", "getattr", "globals", "locals", "setattr", "vars"}
 )
@@ -51,6 +56,45 @@ def covered_code(name: str) -> set[str]:
     """What the hash of a feature covers, as `module:function` and `module:Class.method`."""
     found = set(_own_code(name, _LOADED))
     return found.union(*(covered_code(used) for used in _uses(name)))
+
+
+def reading_hash(sources: "Sources | None" = None) -> str:
+    """SHA-256 of `reading_code`, as 64 hex digits."""
+    return (sources or _LOADED).reading_hash()
+
+
+def reading_code(sources: "Sources | None" = None) -> dict[str, str]:
+    """The code that brings rows from the store to a feature and keeps its values, by module.
+
+    That's the query, the registry and the storage, with every module of pitstore they import,
+    and so on from there.
+    """
+    sources = sources or _LOADED
+    # What `materialize` imports is either here already or in the hash of each feature.
+    found = {_KEEPS_VALUES: sources.whole(_KEEPS_VALUES)}
+    todo = list(_READS_THE_STORE)
+    while todo:
+        module = todo.pop()
+        if module not in found:
+            found[module] = sources.whole(module)
+            todo += imported_modules(module, sources)
+    return found
+
+
+def imported_modules(module: str, sources: "Sources") -> set[str]:
+    """The modules of pitstore that a module imports, also inside its functions."""
+    found: set[str] = set()
+    for node in ast.walk(ast.parse(sources.whole(module))):
+        if not isinstance(node, ast.Import | ast.ImportFrom):
+            continue
+        for source, original in (where for _, where in _imported(module, node)):
+            if source.partition(".")[0] != "pitstore":
+                continue
+            found.add(source)
+            # `from package import name` may mean a module of that name.
+            if original is not None and sources.read(f"{source}.{original}") is not None:
+                found.add(f"{source}.{original}")
+    return found
 
 
 def _uses(name: str) -> tuple[str, ...]:
@@ -107,6 +151,24 @@ class Sources:
         self.read = read
         self._modules: dict[str, _Module] = {}
         self._reached: dict[tuple[str, str], dict[str, str]] = {}
+        self._reading_hash: str | None = None
+
+    def whole(self, module: str) -> str:
+        """A module without comments, docstrings and notes below constants."""
+        text = self.read(module)
+        if text is None:
+            raise CodeError(f"there's no source code for {module}")
+        tree = ast.parse(text)
+        tree.body = [one for one in tree.body if not _is_note(one)]
+        _drop_docstrings(tree)
+        return ast.unparse(tree)
+
+    def reading_hash(self) -> str:
+        """Kept, because every key needs it and it takes much longer than finding a value."""
+        if self._reading_hash is None:
+            text = json.dumps(reading_code(self), sort_keys=True)
+            self._reading_hash = hashlib.sha256(text.encode()).hexdigest()
+        return self._reading_hash
 
     def unit(self, module: str, name: str) -> _Unit:
         try:
@@ -263,6 +325,10 @@ def _methods(module: str, made: ast.ClassDef) -> dict[str, _Unit]:
         name: _unit(module, f"{made.name}.{name}", ast.Module(body, []))
         for name, body in together.items()
     }
+
+
+def _is_note(node: ast.stmt) -> bool:
+    return isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
 
 
 def _is_function(node: ast.stmt) -> bool:
