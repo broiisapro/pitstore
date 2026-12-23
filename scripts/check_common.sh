@@ -29,9 +29,10 @@ clean_up() { :; }
 trap 'clean_up; rm -rf "$work"' EXIT
 unset VIRTUAL_ENV
 failures=0
+kept="${TMPDIR:-/tmp}/$(basename "$work").failed.log"
 
-# Run one command line and report it. Its output is only shown when it fails. The status is
-# that of the command, for steps that mustn't run without it.
+# Run one command line and report it. If it fails, the end of its output is shown and all of
+# it is kept in a file. The status is that of the command, for steps that mustn't run without it.
 check() {
     if bash -c "$1" >"$work/log" 2>"$work/errors"; then
         echo "PASS  $1"
@@ -39,6 +40,10 @@ check() {
         echo "FAIL  $1"
         cat "$work/log" "$work/errors" | tail -n 5 | sed 's/^/        /'
         failures=$((failures + 1))
+        {
+            echo "\$ $1"
+            cat "$work/log" "$work/errors"
+        } >>"$kept"
         return 1
     fi
 }
@@ -58,6 +63,7 @@ snapshot_id() {
 finish() {
     echo
     if [ "$failures" -gt 0 ]; then
+        echo "all of it is in $kept"
         echo "$failures failed"
         exit 1
     fi

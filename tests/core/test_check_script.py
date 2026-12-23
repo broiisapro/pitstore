@@ -145,6 +145,10 @@ def test_a_missing_command_fails_and_the_rest_goes_on(tmp_path: Path, script: st
     assert len(run.failed) == 1
     assert broken in run.failed[0]
     assert "No such command" in run.result.stdout
+    # What it printed is kept, because the temporary folder isn't.
+    (kept,) = [line.split()[-1] for line in run.lines if "all of it is in" in line]
+    assert "No such command" in Path(kept).read_text()
+    assert broken in Path(kept).read_text()
     assert last in run.passed[-1]
 
 
