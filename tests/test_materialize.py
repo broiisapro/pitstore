@@ -1,5 +1,6 @@
 """Stored features: found when nothing changed, and never when something did."""
 
+import pkgutil
 import re
 from collections.abc import Sequence
 from datetime import UTC, date, datetime
@@ -10,12 +11,13 @@ import polars as pl
 import pyarrow.compute as pc
 import pytest
 
+import pitstore
 from pitstore.errors import NaiveTime, NotAList, UnknownField
 from pitstore.features import code, evaluate, materialize, panel
 from pitstore.features.materialize import Report, Stored, evaluate_stored
 from pitstore.features.materialize import materialize as store_features
 from pitstore.model import SOURCE_SCHEMA
-from pitstore.query import SnapshotView
+from pitstore.query import SnapshotView, view
 from pitstore.registry import REGISTRY, Feature
 from pitstore.storage import Store, open_storage
 from pitstore.store import cross_section
@@ -47,6 +49,15 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
     monkeypatch.setattr(materialize, "evaluate", counting)
     return seen
+
+
+def edited(module: str, old: str, new: str) -> code.Sources:
+    """The code as it would be after an edit to one module."""
+    real = code.Sources()
+    text = real.read(module)
+    assert text is not None
+    assert old in text
+    return code.Sources(lambda name: text.replace(old, new) if name == module else real.read(name))
 
 
 def look(store: Store, asof: datetime = ASOF) -> SnapshotView:
@@ -109,13 +120,8 @@ def test_changed_code_is_calculated_again(
 ) -> None:
     store_features(store, NAMES, [ASOF])
     real = code.Sources()
-    changed = "pitstore.features.fundamentals"
-
-    def read(module: str) -> str | None:
-        text = real.read(module)
-        return text.replace("caps > 0", "caps > 1") if text and module == changed else text
-
-    monkeypatch.setattr(code, "_LOADED", code.Sources(read))
+    changed = edited("pitstore.features.fundamentals", "caps > 0", "caps > 1")
+    monkeypatch.setattr(code, "_LOADED", changed)
     calls.clear()
     report = store_features(store, NAMES, [ASOF])
     valued = ["book_to_market", "earnings_yield", "mkt_cap"]
@@ -126,6 +132,91 @@ def test_changed_code_is_calculated_again(
     calls.clear()
     assert store_features(store, NAMES, [ASOF]).calculated == ()
     assert calls == []
+
+
+def test_a_changed_query_is_calculated_again(
+    store: Store, calls: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The oldest row in place of the newest, in the source and in the query that runs."""
+    store_features(store, NAMES, [ASOF])
+    old = evaluate_stored(store, ["mkt_cap"], look(store), ENTITIES)
+    newest, oldest = "ORDER BY valid_from DESC, known_at", "ORDER BY valid_from ASC, known_at"
+    assert newest in view.NEWEST_PER_FIELD
+    monkeypatch.setattr(view, "_LATEST", view._LATEST.replace(newest, oldest))
+    monkeypatch.setattr(code, "_LOADED", edited("pitstore.query.view", newest, oldest))
+    calls.clear()
+    new = evaluate_stored(store, ["mkt_cap"], look(store), ENTITIES)
+    assert calls == ["mkt_cap"]
+    assert bits(new) == bits(evaluate(["mkt_cap"], look(store), ENTITIES))
+    assert bits(new) != bits(old)
+    assert len(store_features(store, NAMES, [ASOF]).calculated) == len(NAMES)
+
+
+@pytest.mark.parametrize(
+    ("module", "old", "new"),
+    [
+        ("pitstore.query.view", "RECENT_DAYS = 370", "RECENT_DAYS = 3"),
+        ("pitstore.query", "import Datasets, SnapshotView", "import SnapshotView, Datasets"),
+        ("pitstore.registry", 'result.sort("entity_id")', "result"),
+        ("pitstore.policies", '"America/New_York"', '"America/Toronto"'),
+        ("pitstore.model", '"net_income_fy", "net_income_q"', '"net_income_fy"'),
+        ("pitstore.interfaces", "sorted(", "list("),
+        ("pitstore.storage.store", 'startswith("data/")', 'startswith("data")'),
+        ("pitstore.features.materialize", "pc.unique(", "pc.drop_null("),
+    ],
+)
+def test_code_between_the_store_and_a_feature_is_in_every_key(
+    module: str, old: str, new: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before = {name: materialize.derived_key(name, "a" * 64, ASOF) for name in NAMES}
+    monkeypatch.setattr(code, "_LOADED", edited(module, old, new))
+    after = {name: materialize.derived_key(name, "a" * 64, ASOF) for name in NAMES}
+    assert all(before[name] != after[name] for name in NAMES)
+
+
+def test_comments_and_other_code_are_in_no_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    before = materialize.derived_key("ret_1d", "a" * 64, ASOF)
+    for module, old, new in [
+        ("pitstore.query.view", '"""One snapshot as', '"""A snapshot as'),
+        ("pitstore.query.view", '"""The one row that', '"""The row that'),
+        ("pitstore.query.view", "# A cursor has", "# Each cursor has"),
+        ("pitstore.query.lineage", "_PER_DAY = ", "_PER_DAY = _OTHER = "),
+        ("pitstore.cli", '"tickers", "start"', '"start", "tickers"'),
+    ]:
+        monkeypatch.setattr(code, "_LOADED", edited(module, old, new))
+        assert materialize.derived_key("ret_1d", "a" * 64, ASOF) == before
+
+
+def test_no_module_that_features_use_is_left_out() -> None:
+    """Whatever features import from pitstore is in the key, by one of its two parts."""
+    sources = code.Sources()
+    reading = set(code.reading_code(sources))
+    modules = {one.name for one in pkgutil.walk_packages(pitstore.__path__, "pitstore.")}
+    by_feature = {one for one in modules if code._covered(one)}
+    assert {"pitstore.calendars", "pitstore.features.prices"} <= by_feature
+    used = {used for one in by_feature for used in code.imported_modules(one, sources)}
+    assert used
+    assert used <= by_feature | reading
+
+
+def test_a_new_file_next_to_the_query_is_found() -> None:
+    real = code.Sources()
+    extra = {
+        "pitstore.query.sql": "from pitstore.query import more",
+        "pitstore.query.more": "A = 1",
+    }
+
+    def read(module: str) -> str | None:
+        text = extra.get(module) or real.read(module)
+        if module == "pitstore.query.view":
+            assert text is not None
+            # Inside a function, and under a name that's already taken in the module.
+            text += "\n\ndef late():\n    from pitstore.query.sql import A as pl\n    return pl\n"
+        return text
+
+    found = code.reading_code(code.Sources(read))
+    assert set(extra) <= set(found)
+    assert set(found) - set(extra) == set(code.reading_code(real))
 
 
 def test_changed_input_is_calculated_again(store: Store, calls: list[str]) -> None:
@@ -155,13 +246,18 @@ def test_changed_input_is_calculated_again(store: Store, calls: list[str]) -> No
     assert calls == []
 
 
-@pytest.mark.parametrize("part", ["exchange_calendars", "machine", "numpy", "pitstore", "polars"])
+@pytest.mark.parametrize("part", sorted(materialize._MADE_WITH))
 def test_another_version_is_calculated_again(
     part: str, store: Store, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     store_features(store, ["ret_1d"], [ASOF])
     monkeypatch.setitem(materialize._MADE_WITH, part, "another")
     assert len(store_features(store, ["ret_1d"], [ASOF]).calculated) == 1
+
+
+def test_the_versions_of_every_library_that_calculates_are_in_the_key() -> None:
+    libraries = {"duckdb", "exchange_calendars", "numpy", "pitstore", "polars", "pyarrow"}
+    assert set(materialize._MADE_WITH) == libraries | {"machine"}
 
 
 def test_another_moment_is_another_value(store: Store, calls: list[str]) -> None:
