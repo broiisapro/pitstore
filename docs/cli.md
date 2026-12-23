@@ -69,7 +69,7 @@ This works out both features at both moments, for every entity in the snapshot, 
 uv run pitstore repro --root ./store --snapshot 42404bc3 --query examples/momentum_query.yaml --out result
 ```
 
-The same question about the same snapshot gives the same files, byte for byte, in any folder on any machine with the same version of pitstore. Rows that were ingested later don't change them. The folder holds:
+The same question about the same snapshot gives the same files, byte for byte, in any folder with the same version of pitstore. The tests check that on Linux with Intel and ARM processors and on a Mac with Apple silicon. A Mac with an Intel processor isn't tested. Rows that were ingested later don't change them. The folder holds:
 
 | File | What it is |
 |---|---|
@@ -185,5 +185,18 @@ uv run pitstore snapshot verify --root ./store --id "$id"
 | Exit code | Meaning |
 |---|---|
 | 0 | Fine |
-| 1 | A check failed, a file is damaged or can't be read, or a download didn't work |
+| 1 | A check failed, a file is damaged or can't be read, a download didn't work, or Python runs [under Rosetta](#under-rosetta) |
 | 2 | Wrong usage: an unknown option, a value that isn't allowed, a missing setting, or a snapshot that isn't there |
+
+## Under Rosetta
+
+On a Mac with Apple silicon, a Python built for Intel runs under Rosetta. Polars isn't safe there: parts of a finished table can turn into zeros or nulls while the program still uses it. The program then crashes, or it gives a wrong answer without an error. pitstore can't prevent that, so it stops at `import pitstore` with a message and exit code 1. That goes for the command, scripts and notebooks.
+
+uv picks such a Python if one is installed and is newer than the native one. In a clone of pitstore, make the environment again:
+
+```bash
+uv venv --clear --python cpython-3.12-macos-aarch64-none
+uv sync --frozen
+```
+
+Check with `uv run python -c "import platform; print(platform.machine())"`, which should print `arm64`. A Mac with an Intel processor has no Rosetta, and pitstore starts there, but it isn't tested on one.

@@ -6,4 +6,8 @@ Every row says what period it describes and when it became known, so a query
 
 from importlib.metadata import version
 
+from pitstore.rosetta import refuse
+
+refuse()  # before any module loads Polars, and for scripts and notebooks too
+
 __version__ = version("pitstore")

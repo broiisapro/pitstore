@@ -1,4 +1,4 @@
-"""Results as files that are the same on every machine, and questions that can be asked again.
+"""Results as files that are the same every time, and questions that can be asked again.
 
 `run` answers a `Query` from one snapshot. The files it gives hold no clock time and nothing
 about the machine, so the same question about the same snapshot gives the same bytes.

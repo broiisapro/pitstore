@@ -15,9 +15,9 @@ storage.verify(snapshot)  # [] means that every byte is what it was
 prices = storage.dataset(snapshot, "facts", "price")  # a PyArrow dataset
 ```
 
-Here `ingest_id` is `000001-synthetic-43064df8` and `snapshot` starts with `17e65ece495d`, on every machine.
+Here `ingest_id` is `000001-synthetic-43064df8` and `snapshot` starts with `17e65ece495d`, on every machine the tests run on.
 
-It works on Linux and macOS. A local folder has to be on a file system with hard links.
+It works on Linux and macOS, but not [under Rosetta](cli.md#under-rosetta). A local folder has to be on a file system with hard links.
 
 ## Appending
 
@@ -29,13 +29,13 @@ It works on Linux and macOS. A local folder has to be on a file system with hard
 4. Gives the next id: a number that goes up by one, the source, and the start of the hash of the rows, such as the one above.
 5. Writes `raw` as it is, then one Parquet file for each group and year, and the record last.
 
-The record, `ingests/<ingest_id>.json`, holds the source, the settings, the number of rows and their hash, and every file with its SHA-256. It has no clock time or host name, so the same calls in the same order give the same files in any folder on any machine. `settings` are stored as they're given: don't put keys, times or local paths in them.
+The record, `ingests/<ingest_id>.json`, holds the source, the settings, the number of rows and their hash, and every file with its SHA-256. It has no clock time or host name, so the same calls in the same order give the same files in any folder. `settings` are stored as they're given: don't put keys, times or local paths in them.
 
 `ingests()` lists the ids, oldest first, and `record(ingest_id)` gives one record. Files in `ingests/` or `snapshots/` that aren't named like an id are ignored.
 
 ## Snapshots
 
-`build()` lists the data files and the record of every ingest with their SHA-256. That list is the manifest, and its own SHA-256 is the snapshot's id. The same ingests in the same order give the same id in any folder on any machine. Building twice without a new ingest gives the same snapshot.
+`build()` lists the data files and the record of every ingest with their SHA-256. That list is the manifest, and its own SHA-256 is the snapshot's id. The same ingests in the same order give the same id in any folder. Building twice without a new ingest gives the same snapshot.
 
 A later ingest only adds files, so it doesn't change an older snapshot or what it answers.
 
