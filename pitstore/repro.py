@@ -19,7 +19,7 @@ from pitstore.parquet import write_table
 from pitstore.policies import to_utc
 from pitstore.qa import require_intact
 from pitstore.storage import open_storage
-from pitstore.store import PitStore
+from pitstore.store import PitStore, cross_section
 
 DIGITS = 10
 """Significant digits in a saved result. Processors can differ in the last bits of a sum."""
@@ -91,13 +91,13 @@ def run(
     snapshot = storage.resolve(snapshot)
     require_intact(storage, snapshot)
     store = PitStore(root, config=config)
+    # Calculated each time: stored features aren't part of the snapshot that was just checked.
     answers = [
-        store.features(
-            fields=query.fields,
-            asof=moment,
+        cross_section(
+            store.view(moment, snapshot),
+            query.fields,
             universe=query.universe,
             entities=query.entities,
-            snapshot=snapshot,
             lookback=query.lookback,
         ).select(pl.lit(_text(moment)).alias("asof"), pl.all())
         for moment in query.asof
