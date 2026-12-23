@@ -127,7 +127,7 @@ jobs:
           cache-dependency-glob: uv.lock
       - run: uv sync --frozen
       - run: docker compose up -d --wait s3
-      - run: uv run --frozen pytest -q tests/core/test_local_s3.py tests/test_storage*.py tests/test_snapshot*.py tests/test_store.py tests/test_cli_serve.py
+      - run: uv run --frozen pytest -q tests/core/test_local_s3.py tests/test_storage*.py tests/test_snapshot*.py tests/test_store.py tests/test_cli_s3.py tests/test_cli_serve.py
       - if: failure()
         run: docker compose logs s3
       - if: always()

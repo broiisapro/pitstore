@@ -72,14 +72,15 @@ def run(
     universe: str = "synth_all",
     asof: str | datetime = LAST_MOMENT,
     repeats: int = REPEATS,
+    config: str | Path | None = None,
 ) -> list[BenchRow]:
     """Time questions about up to 500 members of a universe and 20 years of one of them.
 
     Each question starts with a newly opened `PitStore`. The names of the rows say how many
-    entities and days there really were.
+    entities and days there really were. `config` names the settings of a store on S3.
     """
     moment = to_utc(asof)
-    entities = PitStore(root).view(moment).members(universe)[:ENTITIES]
+    entities = PitStore(root, config=config).view(moment).members(universe)[:ENTITIES]
     if not entities:
         raise ValueError(
             f"{universe} has no members at {moment}; make some with "
@@ -94,7 +95,7 @@ def run(
     def series(name: str) -> Callable[[PitStore], object]:
         return lambda pit: pit.history(entities[0], name, first, last, moment)
 
-    days = PitStore(root).history(entities[0], "close", first, last, moment).height
+    days = PitStore(root, config=config).history(entities[0], "close", first, last, moment).height
     stored = [name for name in FIELDS if name not in REGISTRY.names()]
     features = REGISTRY.names()
     of_all = f"of {len(entities)} entities at one moment"
@@ -105,7 +106,7 @@ def run(
         (f"`close` of one entity, {days} days", None, series("close")),
     ]
     return [
-        measure(name, partial(ask, PitStore(root)), target, repeats)
+        measure(name, partial(ask, PitStore(root, config=config)), target, repeats)
         for name, target, ask in questions
     ]
 

@@ -335,11 +335,11 @@ def materialize(
 
 
 @app.command("bench")
-def benchmark(root: Root) -> None:
+def benchmark(root: Root, config: Config = None) -> None:
     """Time typical questions on a store with synthetic data. Takes a minute or less."""
-    _open(root)
+    _open(root, config)
     try:
-        rows = bench.run(root)
+        rows = bench.run(root, config=config)
     except ValueError as error:
         raise typer.BadParameter(str(error), param_hint="--root") from error
     typer.echo(bench.as_markdown(rows))
