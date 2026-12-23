@@ -14,11 +14,11 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pytest
 
-from pitstore.errors import InvalidPath, InvalidRows, UnknownField
+from pitstore.errors import InvalidPath, InvalidRows, SnapshotNotFound, UnknownField
 from pitstore.manifest import canonical_json
 from pitstore.model import SCHEMA, SORT_KEY, SOURCE_SCHEMA
 from pitstore.parquet import read_table, rows_digest, write_table
-from pitstore.storage import open_storage
+from pitstore.storage import DamagedStore, open_storage
 from pitstore.storage.files import LocalFiles
 from pitstore.synthetic import generate
 from tests import golden
@@ -105,6 +105,19 @@ def test_the_record_names_everything_and_nothing_else(tmp_path: Path, rows: pa.T
     assert (tmp_path / f"raw/{ingest_id}/daily/one.json").read_bytes() == b"{}"
     content = (tmp_path / f"ingests/{ingest_id}.json").read_bytes()
     assert content == canonical_json(json.loads(content))
+
+
+def test_a_record_can_be_read(tmp_path: Path, rows: pa.Table) -> None:
+    storage = open_storage(str(tmp_path))
+    ingest_id = storage.append("synthetic", rows, RAW, SETTINGS)
+    assert storage.record(ingest_id) == record(tmp_path, ingest_id)
+    with pytest.raises(SnapshotNotFound, match="000009-synthetic-00000000"):
+        storage.record("000009-synthetic-00000000")
+    with pytest.raises(InvalidPath):
+        storage.record("../LATEST")
+    (tmp_path / f"ingests/{ingest_id}.json").write_bytes(b"{}")
+    with pytest.raises(DamagedStore, match=ingest_id):
+        storage.record(ingest_id)
 
 
 def test_folder_and_order_do_not_matter(tmp_path: Path, rows: pa.Table) -> None:
