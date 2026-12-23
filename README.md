@@ -31,6 +31,8 @@ pitstore matches every value worked out by hand.
 
 ## Install
 
+With Python 3.12, `pip install pitstore` gives you the `pitstore` command and the Python package. For the examples and the tests on this page, get the project itself:
+
 You need [uv](https://docs.astral.sh/uv/) 0.13.1 or newer. It fetches Python 3.12 by itself.
 
 ```bash
@@ -39,14 +41,14 @@ cd pitstore
 uv sync --frozen
 ```
 
-On a Mac with Apple silicon, uv can pick a Python built for Intel if one is installed. That one runs under Rosetta, where Polars can lose data without an error, so pitstore [doesn't start](docs/cli.md#under-rosetta) there. This makes the environment again with the right one:
+On a Mac with Apple silicon, uv can pick a Python built for Intel if one is installed. That one runs under Rosetta, where Polars can lose data without an error, so pitstore [doesn't start](https://github.com/broiisapro/pitstore/blob/main/docs/cli.md#under-rosetta) there. This makes the environment again with the right one:
 
 ```bash
 uv venv --clear --python cpython-3.12-macos-aarch64-none
 uv sync --frozen
 ```
 
-Tests need no network and no keys. `.env.example` lists the settings that the SEC and Tiingo sources use. [Real data](docs/cli.md#real-data) shows how to use them.
+Tests need no network and no keys. `.env.example` lists the settings that the SEC and Tiingo sources use. [Real data](https://github.com/broiisapro/pitstore/blob/main/docs/cli.md#real-data) shows how to use them.
 
 ## From Python
 
@@ -107,7 +109,7 @@ shape: (2, 3)
 └───────────┴────────────┴────────────┘
 ```
 
-The last two tables are the same two days. SYN000009 split three for one the next day. Whoever asks later gets the old prices divided by 3; whoever asked that evening couldn't. [Queries](docs/queries.md) and [features](docs/features.md) have the rest, and the [command line](docs/cli.md) asks the same questions from a terminal.
+The last two tables are the same two days. SYN000009 split three for one the next day. Whoever asks later gets the old prices divided by 3; whoever asked that evening couldn't. [Queries](https://github.com/broiisapro/pitstore/blob/main/docs/queries.md) and [features](https://github.com/broiisapro/pitstore/blob/main/docs/features.md) have the rest, and the [command line](https://github.com/broiisapro/pitstore/blob/main/docs/cli.md) asks the same questions from a terminal.
 
 ## Runs you can repeat
 
@@ -167,7 +169,7 @@ uv run pitstore build --root s3://pitstore/store --config configs/s3.yaml
 docker compose down
 ```
 
-This prints `42404bc3…` again. `docker compose down` deletes the local server and everything in it. [Storage](docs/storage.md#on-s3) says how to use another server, and what is weaker there than in a folder.
+This prints `42404bc3…` again. `docker compose down` deletes the local server and everything in it. [Storage](https://github.com/broiisapro/pitstore/blob/main/docs/storage.md#on-s3) says how to use another server, and what is weaker there than in a folder.
 
 ## Over HTTP
 
@@ -181,7 +183,7 @@ uv run pitstore serve --root ./store
 uv run python examples/client_demo.py   # in a second terminal
 ```
 
-The server has no accounts and no encryption, so it only listens on `127.0.0.1`. [The web API](docs/service.md) has the requests and their limits.
+The server has no accounts and no encryption, so it only listens on `127.0.0.1`. [The web API](https://github.com/broiisapro/pitstore/blob/main/docs/service.md) has the requests and their limits.
 
 ## Speed
 
@@ -198,7 +200,7 @@ uv run pitstore build --root speed
 uv run pitstore bench --root speed
 ```
 
-Measured on 22 December 2026 on an Apple M5 with 10 cores and 32 GB, at a load of 8 to 9. The store has 5.6 million rows. [How it was measured](docs/queries.md#speed).
+Measured on 22 December 2026 on an Apple M5 with 10 cores and 32 GB, at a load of 8 to 9. The store has 5.6 million rows. [How it was measured](https://github.com/broiisapro/pitstore/blob/main/docs/queries.md#speed).
 
 ### With stored features
 
@@ -220,7 +222,7 @@ uv run pitstore materialize --root ./store --fields ret_21d,vol_63d --asof 2018-
 uv run python -m pitstore.bench --scale
 ```
 
-Medians of 10 runs, on the same machine and day. The command makes the store, needs up to about 8 GB of memory and deletes the store at the end. [More about it](docs/queries.md#with-1000-companies-over-25-years).
+Medians of 10 runs, on the same machine and day. The command makes the store, needs up to about 8 GB of memory and deletes the store at the end. [More about it](https://github.com/broiisapro/pitstore/blob/main/docs/queries.md#with-1000-companies-over-25-years).
 
 ## How it works
 
@@ -234,7 +236,7 @@ flowchart LR
     features --> results[Python, files or HTTP]
 ```
 
-Rows are only ever added. A correction is a new row with a later `known_at`, and the old one stays, because it's what people believed until then. Prices are stored as they were traded and adjusted when they're read. [Architecture](docs/architecture.md) explains the two clocks, the rule for ties and why it's built this way. [Storage](docs/storage.md) covers the files, [ingestion](docs/ingestion.md) the sources and [synthetic data](docs/synthetic.md) the made-up market with its traps.
+Rows are only ever added. A correction is a new row with a later `known_at`, and the old one stays, because it's what people believed until then. Prices are stored as they were traded and adjusted when they're read. [Architecture](https://github.com/broiisapro/pitstore/blob/main/docs/architecture.md) explains the two clocks, the rule for ties and why it's built this way. [Storage](https://github.com/broiisapro/pitstore/blob/main/docs/storage.md) covers the files, [ingestion](https://github.com/broiisapro/pitstore/blob/main/docs/ingestion.md) the sources and [synthetic data](https://github.com/broiisapro/pitstore/blob/main/docs/synthetic.md) the made-up market with its traps.
 
 ## Known limits
 
@@ -271,8 +273,8 @@ CI runs the same four on every pull request, with the tests on Linux x64, Linux 
 
 `tests/core/test_readme.py` runs the commands on this page and compares what they print. `scripts/check_phase1.sh` clones the project into a temporary folder and runs everything the first release promises. `scripts/check_phase2.sh` does the same for S3, lineage, the web API and later builds, and needs Docker. `scripts/check_phase3.sh` does it for a large store and stored features, and needs about 7 GB of memory.
 
-[Changes](docs/changes.md) lists what is new in each version.
+[Changes](https://github.com/broiisapro/pitstore/blob/main/docs/changes.md) lists what is new in each version.
 
 ## Licence
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](https://github.com/broiisapro/pitstore/blob/main/LICENSE).
