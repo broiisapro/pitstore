@@ -44,7 +44,11 @@ case "$*" in *"$BROKEN"*) echo "no more space" >&2; exit 1;; esac
 # The system picks the port, if it's asked to.
 case "$*" in "compose port s3 8333") [ "$PITSTORE_S3_PORT" = 0 ] && echo 127.0.0.1:49999;; esac
 """
-CURL = "#!/bin/sh\n"
+# Like the real one with --retry, it waits until the server is there.
+CURL = """#!/bin/sh
+for _ in $(seq 300); do [ -s "$CALLS.server" ] && exit 0; sleep 0.1; done
+exit 7
+"""
 PROGRAMS = {"git": GIT, "uv": UV, "docker": DOCKER, "curl": CURL}
 
 
