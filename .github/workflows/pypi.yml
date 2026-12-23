@@ -1,0 +1,35 @@
+name: PyPI
+
+# Uploads the files of a published GitHub release to PyPI, unchanged. Started by hand
+# with the release's tag, because a version on PyPI can't be replaced.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: A published release, such as v1.1.1
+        required: true
+
+permissions: {}
+
+jobs:
+  # Runs nothing from the project. PyPI trusts this file and environment, so there is no key.
+  upload:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Fetch the files of the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = false
+          gh release download "$TAG" --dir release
+          (cd release && sha256sum --check SHA256SUMS)
+          mkdir dist
+          mv release/pitstore-"${TAG#v}"-py3-none-any.whl release/pitstore-"${TAG#v}".tar.gz dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
