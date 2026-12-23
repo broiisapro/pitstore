@@ -332,7 +332,8 @@ def test_commands_say_the_same_on_s3(tmp_path: Path, monkeypatch: pytest.MonkeyP
         assert same(f"pitstore snapshot diff {built}")
         assert same("pitstore qa")
         assert same("pitstore lineage --query query.yaml")
-        ask = "--universe synth_all --fields close_adj,ret_21d --asof 2018-06-29T22:00:00Z"
+        assert "calculated 1" in same(f"pitstore materialize --fields ret_21d --asof {ASOF}")
+        ask = f"--universe synth_all --fields close_adj,ret_21d --asof {ASOF}"
         assert same(f"pitstore query {ask}")
         same(f"pitstore repro --snapshot {built} --query query.yaml --out OUT")
         for name in ("result.csv", "query.yaml", "snapshot.txt"):

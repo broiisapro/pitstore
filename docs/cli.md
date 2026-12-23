@@ -24,11 +24,13 @@ The third line prints `verified`, and the last one a [report](#quality-report).
 | `snapshot diff` | [Compares two snapshots](#what-changed) | The files and the rows per field that only one of them has |
 | `query` | Answers a [question](#questions) with what was known at a moment | The answer as CSV, unless `--out` names a file |
 | `repro` | Answers a [question in a file](#repeatable-runs) into a folder, the same way every time | Nothing |
+| `materialize` | [Stores features](#stored-features) for every entity. `--fields`, `--asof` with one or more moments | How many it calculated and how many were there already |
+| `bench` | Times [typical questions](queries.md#speed) on a store with synthetic data. The targets are meant for the store described there, and a larger one can miss them | A table with milliseconds |
 | `lineage` | Says what an [answer depended on](#where-an-answer-came-from) | The snapshot, features, stored fields, ingests and raw files |
 | `serve` | Runs the [web API](service.md) on this computer until you press Ctrl-C. `--port` is 8808 unless you say otherwise | Nothing; the address goes to standard error |
 | `qa` | Checks every row of a snapshot | The [report](#quality-report) |
 
-Every command needs `--root`, the folder of the store or [its place on S3](#a-store-on-s3). `ingest` makes the folder if it isn't there. `show` and `verify` take `--id` with a snapshot id or its first 8 or more characters, and use the newest snapshot without it. `query`, `lineage`, `qa` and `repro` call the same option `--snapshot`, and `repro` always needs it. `serve` needs the packages of the extra: `uv sync --extra serve`.
+Every command needs `--root`, the folder of the store or [its place on S3](#a-store-on-s3). `ingest` makes the folder if it isn't there. `show` and `verify` take `--id` with a snapshot id or its first 8 or more characters, and use the newest snapshot without it. `query`, `materialize`, `lineage`, `qa` and `repro` call the same option `--snapshot`, and `repro` always needs it. `serve` needs the packages of the extra: `uv sync --extra serve`.
 
 Ingesting the same rows again changes nothing and prints the first id.
 
@@ -52,6 +54,14 @@ There is one row per entity, sorted, and one column per field. What wasn't known
 - **Numbers are rounded to 10 significant digits,** printed or saved. Processors can differ in the last bits of a sum, and this way the files are the same everywhere. `PitStore` in Python doesn't round.
 - **The snapshot's full id goes to standard error.** Keep it with the answer to get the same one later.
 - **Files aren't hashed for each question.** Run `snapshot verify` if they may have been touched.
+
+## Stored features
+
+```bash
+uv run pitstore materialize --root ./store --fields ret_21d,vol_63d --asof 2018-06-29T22:00:00Z,2018-07-31T22:00:00Z
+```
+
+This works out both features at both moments, for every entity in the snapshot, and keeps the values in the store. `query`, `serve` and `PitStore` then read them instead of calculating them, and the answers are the same. It helps only for exactly these moments, and not with a `--lookback`. What's there already isn't calculated again, so the command can be repeated after an interruption. [Features](features.md#stored-features) says when a stored value is used.
 
 ## Repeatable runs
 
@@ -121,7 +131,7 @@ uv run pitstore build --root s3://pitstore/store --config configs/s3.yaml
 docker compose down
 ```
 
-The same ingests give the same snapshot id as in a folder. `--config` names a file with the address of the S3 server. `serve` doesn't have this option yet and takes the address from `AWS_ENDPOINT_URL`, which works for every other command too. On AWS itself neither is needed. [Storage](storage.md#on-s3) explains the file, the keys and what is weaker than in a folder.
+The same ingests give the same snapshot id as in a folder. `--config` names a file with the address of the S3 server. `serve` and `bench` don't have this option and take the address from `AWS_ENDPOINT_URL`, which works for every other command too. On AWS itself neither is needed. [Storage](storage.md#on-s3) explains the file, the keys and what is weaker than in a folder.
 
 ## Examples
 

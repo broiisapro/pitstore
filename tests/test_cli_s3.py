@@ -6,8 +6,9 @@ import pytest
 
 from tests.test_cli import pitstore
 
-QUERY = "--universe synth_all --fields close_adj,ret_21d --asof 2018-06-29T22:00:00Z"
-EVERY = {  # but `serve`
+ASOF = "2018-06-29T22:00:00Z"
+QUERY = f"--universe synth_all --fields close_adj,ret_21d --asof {ASOF}"
+EVERY = {  # but `bench` and `serve`
     "build": "pitstore build",
     "list": "pitstore snapshot list",
     "show": "pitstore snapshot show",
@@ -16,6 +17,7 @@ EVERY = {  # but `serve`
     "qa": "pitstore qa",
     "query": f"pitstore query {QUERY}",
     "lineage": "pitstore lineage --query query.yaml",
+    "materialize": f"pitstore materialize --fields ret_21d --asof {ASOF}",
     "repro": "pitstore repro --snapshot {id} --query query.yaml --out result",
     "ingest synthetic": "pitstore ingest synthetic",
     "ingest boc": "pitstore ingest boc",
