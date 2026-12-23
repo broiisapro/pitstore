@@ -108,5 +108,7 @@ def test_every_function_it_names_exists() -> None:
 
 def test_links_lead_somewhere() -> None:
     for source in (ROOT / "README.md", *(ROOT / "docs").glob("*.md")):
-        for link in re.findall(r"\]\((?!https?:|#)([^)#]+)", source.read_text()):
+        # The README is also the page on PyPI, where a link has to be a whole address.
+        page = source.read_text().replace("https://github.com/broiisapro/pitstore/blob/main/", "")
+        for link in re.findall(r"\]\((?!https?:|#)([^)#]+)", page):
             assert (source.parent / link).exists(), (source.name, link)
