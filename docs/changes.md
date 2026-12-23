@@ -2,6 +2,12 @@
 
 Snapshot ids haven't changed: the same data gives the same id in every version so far, and an old store can be used as it is.
 
+## 1.1.1
+
+- On a store without [stored features](features.md#stored-features), the first question about features no longer reads the code of pitstore for their key.
+- The [scale test](queries.md#with-1000-companies-over-25-years) needs up to about 8 GB of memory, not 6, and can go slightly over its limit of 8 GB.
+- What is known about [Intel Linux containers](cli.md#under-rosetta) on a Mac with Apple silicon. Use an ARM image there.
+
 ## 1.1.0
 
 **New commands**
