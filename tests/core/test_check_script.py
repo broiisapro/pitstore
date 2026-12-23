@@ -119,6 +119,9 @@ def test_only_its_own_server_is_taken_down(tmp_path: Path) -> None:
     assert "pitstore" not in projects
     assert "" not in projects
     assert any("compose down" in line for line in docker)
+    # The port may be taken by somebody else's server, which must not be written to.
+    assert "s3://" not in run.calls
+    assert "SKIP" in run.result.stdout
 
 
 @pytest.mark.parametrize("script", [PHASE1, PHASE2, PHASE3])

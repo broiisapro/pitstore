@@ -30,7 +30,8 @@ trap 'clean_up; rm -rf "$work"' EXIT
 unset VIRTUAL_ENV
 failures=0
 
-# Run one command line and report it. Its output is only shown when it fails.
+# Run one command line and report it. Its output is only shown when it fails. The status is
+# that of the command, for steps that mustn't run without it.
 check() {
     if bash -c "$1" >"$work/log" 2>&1; then
         echo "PASS  $1"
@@ -38,6 +39,7 @@ check() {
         echo "FAIL  $1"
         tail -n 5 "$work/log" | sed 's/^/        /'
         failures=$((failures + 1))
+        return 1
     fi
 }
 

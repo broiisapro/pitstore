@@ -38,10 +38,14 @@ check "uv run pitstore snapshot diff --root ./store $first $id | grep -q 'files 
 
 # The same data on S3, in one build that reads everything, has to give the same id.
 s3="--root s3://pitstore/store --config configs/s3.yaml"
-check "docker compose up -d --wait s3"
-check "uv run pitstore ingest synthetic --seed 7 --entities 200 --years 15 $s3 && uv run pitstore ingest synthetic --seed 8 --entities 20 --years 15 $s3"
-check "test \"\$(uv run pitstore build $s3)\" = $id"
-check "uv run pitstore snapshot verify $s3 | grep -qx verified"
+if check "docker compose up -d --wait s3"; then
+    check "uv run pitstore ingest synthetic --seed 7 --entities 200 --years 15 $s3 && uv run pitstore ingest synthetic --seed 8 --entities 20 --years 15 $s3"
+    check "test \"\$(uv run pitstore build $s3)\" = $id"
+    check "uv run pitstore snapshot verify $s3 | grep -qx verified"
+else
+    # If the port is taken, these would write into a store on somebody else's server.
+    echo "SKIP  everything on S3, because its server didn't start"
+fi
 
 lineage="uv run pitstore lineage --root ./store --snapshot $id --query examples/momentum_query.yaml"
 check "$lineage >../lineage && grep 'mkt_cap: close' ../lineage && grep '000001-synthetic-' ../lineage && grep '000002-synthetic-' ../lineage"
