@@ -283,6 +283,13 @@ def test_serve_needs_a_snapshot(tmp_path: Path) -> None:
         serve(tmp_path, port=0)
 
 
+def test_serve_reads_the_settings(tmp_path: Path) -> None:
+    settings = tmp_path / "s3.yaml"
+    settings.write_text("region: us-east-1\n")
+    with pytest.raises(ValueError, match="settings for S3"):
+        serve(tmp_path, port=0, config=settings)
+
+
 def test_a_port_that_is_taken(url: str, root: Path) -> None:
     port = int(url.rpartition(":")[2])
     with pytest.raises(ServiceError, match=f"{port}.*in use"):

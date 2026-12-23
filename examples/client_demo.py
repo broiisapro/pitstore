@@ -4,7 +4,7 @@ Start the server first, on a store with synthetic data:
 
     uv run pitstore ingest synthetic --root ./store
     uv run pitstore build --root ./store
-    uv run python -c "from pitstore.service import serve; serve('./store')"
+    uv run pitstore serve --root ./store
     uv run python examples/client_demo.py
 
 The address is http://127.0.0.1:8808 unless another one is given.

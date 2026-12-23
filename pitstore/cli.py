@@ -335,11 +335,11 @@ def materialize(
 
 
 @app.command("bench")
-def benchmark(root: Root) -> None:
+def benchmark(root: Root, config: Config = None) -> None:
     """Time typical questions on a store with synthetic data. Takes a minute or less."""
-    _open(root)
+    _open(root, config)
     try:
-        rows = bench.run(root)
+        rows = bench.run(root, config=config)
     except ValueError as error:
         raise typer.BadParameter(str(error), param_hint="--root") from error
     typer.echo(bench.as_markdown(rows))
@@ -377,11 +377,12 @@ def reproduce(
 def serve(
     root: Root,
     port: Annotated[int, typer.Option(min=1, max=65_535)] = DEFAULT_PORT,
+    config: Config = None,
 ) -> None:
     """Answer questions over HTTP, for programs on this computer only."""
-    _open(root).resolve(None)
+    _open(root, config).resolve(None)
     typer.echo(f"serving on http://127.0.0.1:{port} until you press Ctrl-C", err=True)
-    run_server(root, port=port)
+    run_server(root, port=port, config=config)
 
 
 def _moment(text: str) -> datetime:
