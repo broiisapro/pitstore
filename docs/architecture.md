@@ -87,9 +87,29 @@ A test computes this table from rows.
 <root>/LATEST                             id of the newest build
 ```
 
-Files are only ever added. A **snapshot** is a manifest: a sorted list of files with their SHA-256. The SHA-256 of the manifest is the snapshot's id, so the id stands for every byte below it.
+The root is a folder, or a bucket and prefix on S3. Files are only ever added. A **snapshot** is a manifest: a sorted list of files with their SHA-256. The SHA-256 of the manifest is the snapshot's id, so the id stands for every byte below it.
 
 That only works if the same rows always give the same bytes. `pitstore.parquet.write_table` is the only way a file is made. It sorts the rows and fixes everything the format leaves open, and no clock time, host name or absolute path goes into any file. Hashes in `tests/golden` are checked on Linux x64, Linux ARM and macOS ARM. A new version of PyArrow writes its own version number into files, so it's pinned exactly, and existing snapshots keep their ids because their files aren't rewritten.
+
+### A new build reads only what's new
+
+A build starts from the newest manifest and reads only the files of later ingests, so its time depends on what arrived and not on the size of the store. The id is the same as if it had read everything, because it still stands for every file. The price is that a normal build doesn't notice when an old file was changed. `verify` does, since the manifest keeps the hash the file should have. [Storage](storage.md#what-a-build-reads) has the details, and how to compare two snapshots.
+
+### On S3
+
+Everything above `storage/` works the same on S3, and the same ingests give the same id. So a snapshot can be built in one place and checked in another.
+
+Never replacing a file is weaker there. A folder refuses a name that's taken. PyArrow's S3 client can't ask for that, so the store looks first and then writes, while it holds a lock. That protects against other pitstore processes, but not against other tools that write to the bucket. [Storage](storage.md#on-s3) lists all differences.
+
+## Lineage
+
+`pitstore.query.lineage.lineage` says what an answer depended on. It asks the question again and notes which ingests decided something that was read, down to the raw files of each. A list written down with the result could be wrong; this one can be checked: without all other ingests the answer has to be the same, and the tests compare exactly that on random rows.
+
+## Over HTTP
+
+`pitstore serve` answers the two questions of `PitStore` for programs that aren't Python. It calls the same class, so there is no second as-of rule. Answers are Arrow streams and name the snapshot they came from.
+
+The server has no accounts and no encryption. That's why it only listens on `127.0.0.1`, and why there's no option to change it. [The web API](service.md) has the requests, the refusals and the limits.
 
 ## How data moves
 
@@ -100,7 +120,7 @@ flowchart LR
     append[Append new files] --> build[Build a snapshot]
     build --> view[As-of view: one snapshot, one moment]
     view --> features[Features]
-    features --> results[Results, sorted and rounded]
+    features --> results[Python, files or HTTP]
 ```
 
 ## Parts
@@ -115,14 +135,15 @@ flowchart LR
 | `registry.py` | The `@feature` decorator | built |
 | `synthetic.py` | [Seeded data with traps](synthetic.md) | built |
 | `testing.py` | The slow, correct view and random rows | built |
-| `storage/` | [Appending files; building, listing and verifying snapshots](storage.md) | built |
-| `query/` | [Values, histories, corporate actions and universes as of a moment](queries.md) | built |
+| `storage/` | [Appending files; building, verifying and comparing snapshots, in a folder or on S3](storage.md) | built |
+| `query/` | [Values, histories, corporate actions and universes as of a moment](queries.md), and [lineage](queries.md#lineage) | built |
 | `store.py` | [`PitStore`, one class for every question](queries.md) | built |
 | `calendars.py`, `corpactions/` | [Sessions and adjusted prices](features.md) | built |
 | `features/` | [Ten features](features.md#the-ten-features) | built |
 | `ingest/` | [Prices from Tiingo, reports from the SEC, USD/CAD from the Bank of Canada](ingestion.md) | built |
 | `cli.py`, `qa.py` | [Commands and the quality report](cli.md) | built |
 | `repro.py` | [Repeatable runs from a snapshot id](cli.md#repeatable-runs) | built |
+| `service/` | [The web API and its Python client](service.md) | built |
 | `bench.py` | [Measuring the speed](queries.md#speed) | built |
 
 ## Why it's built this way
@@ -133,6 +154,8 @@ flowchart LR
 | Plain Parquet and a manifest | A DuckDB file, Iceberg or DuckLake | Files that hash the same every time. Table formats add clock times and ids of their own |
 | A window query for one moment | An as-of join | The rule for ties is written out, and `known_at` can't be forgotten |
 | Adjusting when reading | Storing adjusted prices | Stored ones contain the future |
+| Working lineage out when it's asked | Writing it down with each answer | It can be tested, and answers stay plain tables |
+| Arrow streams over HTTP | JSON | Types and nulls arrive as they were, and most languages can read them |
 
 ## Known limits
 
