@@ -31,7 +31,7 @@ It works on Linux and macOS, on a file system with hard links. Stores on S3 are 
 
 The record, `ingests/<ingest_id>.json`, holds the source, the settings, the number of rows and their hash, and every file with its SHA-256. It has no clock time or host name, so the same calls in the same order give the same files in any folder on any machine. `settings` are stored as they're given: don't put keys, times or local paths in them.
 
-`ingests()` lists the ids, oldest first. Files in `ingests/` or `snapshots/` that aren't named like an id are ignored.
+`ingests()` lists the ids, oldest first, and `record(ingest_id)` gives one record. Files in `ingests/` or `snapshots/` that aren't named like an id are ignored.
 
 ## Snapshots
 
