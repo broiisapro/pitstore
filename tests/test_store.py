@@ -16,6 +16,7 @@ from pitstore.registry import REGISTRY
 from pitstore.storage import open_storage
 from pitstore.store import PitStore
 from pitstore.synthetic import generate
+from tests.test_storage_s3 import CONFIG, a_place, needs_server
 
 ASOF = "2018-06-29T22:00:00Z"
 
@@ -225,6 +226,33 @@ def test_features_that_ask_the_same_get_one_answer_each(
     assert asked.count(("close",)) == 1
     pit.features(entities=["SYN000001"], fields=["ret_1d"], asof=ASOF)
     assert asked.count(("close",)) == 2  # nothing is remembered from one call to the next
+
+
+def test_settings_reach_the_storage(tmp_path: Path) -> None:
+    settings = tmp_path / "s3.yaml"
+    settings.write_text("endpoint: http://127.0.0.1:1\nbucket: mine\n")
+    with pytest.raises(ValueError, match="may only name an endpoint and a region"):
+        PitStore("s3://bucket/store", config=settings)
+    with pytest.raises(ValueError, match="settings for S3"):
+        PitStore(tmp_path, config=settings)
+
+
+@needs_server
+def test_answers_from_s3_are_those_from_a_folder(tmp_path: Path) -> None:
+    fields = [*FIELDS, *REGISTRY.names()]
+    with a_place("s3", tmp_path) as place:
+        answers = []
+        for root, config in ((str(place), CONFIG), (str(tmp_path), None)):
+            storage = open_storage(root, config)
+            storage.append("synthetic", generate(7, 20, 3))
+            storage.build()
+            pit = PitStore(root, config=config)
+            cross_section = pit.features(universe="synth_all", fields=fields, asof=ASOF)
+            series = pit.history("SYN000009", "close_adj", "2018-01-02", "2018-06-29", ASOF)
+            answers.append((pit.resolve(), cross_section.rows(), series.rows()))
+    on_s3, in_folder = answers
+    assert len(in_folder[1]) > 10
+    assert on_s3 == in_folder
 
 
 def test_mistakes_are_named(pit: PitStore, tmp_path: Path) -> None:
