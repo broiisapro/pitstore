@@ -167,16 +167,16 @@ def test_build_refuses_a_store_that_was_changed(store: tuple[Path, Store]) -> No
     content = (root / path).read_bytes()
     (root / path).write_bytes(content + b"x")
     with pytest.raises(DamagedStore, match=path):
-        storage.build()
+        storage.build(full=True)
     (root / path).unlink()
     with pytest.raises(DamagedStore, match=path):
-        storage.build()
+        storage.build(full=True)
     (root / path).write_bytes(content)
     assert tree(root) == before
     record = root / f"ingests/{storage.ingests()[0]}.json"
     record.write_bytes(b"{")
     with pytest.raises(DamagedStore, match=record.name):
-        storage.build()
+        storage.build(full=True)
 
 
 def test_build_notices_changes_that_look_right(store: tuple[Path, Store]) -> None:
@@ -188,10 +188,10 @@ def test_build_notices_changes_that_look_right(store: tuple[Path, Store]) -> Non
     record.write_bytes(content.replace(b'"settings":{}', b'"settings":{"seed":"8"}'))
     assert record.read_bytes() != content
     with pytest.raises(DamagedStore, match=record.name):
-        storage.build()
+        storage.build(full=True)
     record.unlink()
     with pytest.raises(DamagedStore, match="000001-"):
-        storage.build()
+        storage.build(full=True)
     record.write_bytes(content)
     assert tree(root) == before
 

@@ -102,22 +102,36 @@ class Store(Storage):
         except FileNotFoundError as error:
             raise SnapshotNotFound(f"there is no ingest {ingest_id!r}") from error
 
-    def build(self) -> str:
+    def build(self, *, full: bool = False) -> str:
         """Make a snapshot of every complete ingest and return its id.
 
-        Raises `DamagedStore` if a file isn't what its record or the newest snapshot says.
+        It starts from the newest snapshot and reads only the files of later ingests. Of the
+        others it checks that they are there. `full` reads everything again; the id is the
+        same.
+
+        Raises `DamagedStore` if a file is missing, or if one that was read isn't what its
+        record or the newest snapshot says.
         """
         if not self.ingests():
             raise SnapshotNotFound("there are no rows to build a snapshot of")
         with self._files.lock():
-            entries = [entry for ingest_id in self.ingests() for entry in self._entries(ingest_id)]
+            known = self.snapshots()
+            has_newest = known and self._files.exists(LATEST)
+            newest = self.manifest(self.resolve(None)).files if has_newest else ()
+            there = {*self._files.list("data"), *self._files.list("ingests")}
+            missing = {entry.path for entry in newest} - there
+            if missing:
+                raise DamagedStore(f"{min(missing)}: missing")
+            entries = set() if full else set(newest)
+            done = {entry.path for entry in entries}
+            for ingest_id in self.ingests():
+                if ingest_path(ingest_id) not in done:
+                    entries.update(self._entries(ingest_id))
+            changed = set(newest) - entries
+            if changed:
+                raise DamagedStore(f"{min(changed).path} changed since the newest snapshot")
             manifest = Manifest(entries)
             snapshot = manifest.snapshot_id
-            known = self.snapshots()
-            if known and self._files.exists(LATEST):
-                gone = set(self.manifest(self.resolve(None)).files) - set(entries)
-                if gone:
-                    raise DamagedStore(f"{min(gone).path} changed since the newest snapshot")
             if snapshot not in known:
                 self._files.write_new(snapshot_path(snapshot), manifest.to_bytes())
             self._files.replace(LATEST, snapshot.encode())
