@@ -5,14 +5,17 @@ from pathlib import Path
 from typing import Any
 
 import polars as pl
+import pyarrow as pa
 import pyarrow.compute as pc
 import pytest
 
 from pitstore.errors import NaiveTime, NotAList, SnapshotNotFound, UnknownField
-from pitstore.features import NoHistory
+from pitstore.features import NoHistory, evaluate, materialize
 from pitstore.model import FIELDS
+from pitstore.policies import to_utc
 from pitstore.query import SnapshotView
 from pitstore.registry import REGISTRY
+from pitstore.repro import Query, run
 from pitstore.storage import open_storage
 from pitstore.store import PitStore
 from pitstore.synthetic import generate
@@ -253,6 +256,54 @@ def test_answers_from_s3_are_those_from_a_folder(tmp_path: Path) -> None:
     on_s3, in_folder = answers
     assert len(in_folder[1]) > 10
     assert on_s3 == in_folder
+
+
+def test_stored_features_give_the_same_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    storage = open_storage(str(tmp_path))
+    storage.append("synthetic", generate(7, 12, 3))
+    storage.build()
+    pit = PitStore(tmp_path)
+    names = REGISTRY.names()
+    questions: list[dict[str, Any]] = [
+        {"universe": "synth_all", "fields": names},
+        {"entities": ["SYN000009", "SYN000002", "NOBODY"], "fields": ["ret_21d", *FIELDS]},
+        {"universe": "synth_all", "fields": ["vol_63d", "close", "vol_63d"]},
+    ]
+    calculated = [pit.features(**question, asof=ASOF) for question in questions]
+    materialize.materialize(storage, names, [ASOF])
+    about: set[str] = set()
+
+    def noting(wanted: Any, view: Any, entities: Any) -> pl.DataFrame:
+        about.update(entities if wanted else [])
+        return evaluate(wanted, view, entities)
+
+    monkeypatch.setattr(materialize, "evaluate", noting)
+    for question, expected in zip(questions, calculated, strict=True):
+        found = pit.features(**question, asof=ASOF)
+        assert found.schema == expected.schema
+        assert repr(found.rows()) == repr(expected.rows())
+    assert about == {"NOBODY"}  # the only one the snapshot has no value for
+
+
+def test_who_uses_a_stored_feature_and_who_does_not(tmp_path: Path) -> None:
+    storage = open_storage(str(tmp_path))
+    storage.append("synthetic", generate(7, 2, 2))
+    snapshot = storage.build()
+    pit = PitStore(tmp_path)
+    moment = to_utc(ASOF)
+    ask: dict[str, Any] = {"entities": ["SYN000001"], "fields": ["ret_21d"]}
+    [right] = pit.features(**ask, asof=ASOF)["ret_21d"]
+    planted = pa.table({"entity_id": ["SYN000001", "SYN000002"], "value": [99.0, 99.0]})
+    key = materialize.derived_key("ret_21d", snapshot, moment)
+    storage.put_derived("ret_21d", key, planted)
+
+    assert pit.features(**ask, asof=ASOF)["ret_21d"].to_list() == [99.0]
+    # With a lookback the answer is another one, and a repeatable run checks the calculation.
+    assert pit.features(**ask, asof=ASOF, lookback=30)["ret_21d"].to_list() == [right]
+    files = run(str(tmp_path), snapshot, Query(**ask, asof=(moment,)))
+    assert f",{right:.10g}" in files["result.csv"].decode()
 
 
 def test_mistakes_are_named(pit: PitStore, tmp_path: Path) -> None:
