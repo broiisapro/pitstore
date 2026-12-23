@@ -9,6 +9,7 @@ import pyarrow.dataset as ds
 
 from pitstore.errors import UnknownField
 from pitstore.features import evaluate, evaluate_history, history_names
+from pitstore.features.materialize import DerivedFiles, evaluate_stored
 from pitstore.interfaces import AsOfView, as_names
 from pitstore.model import FIELDS
 from pitstore.policies import new_york_day, to_utc
@@ -67,7 +68,14 @@ class PitStore:
         before `asof` counts as not known, also inside a feature.
         """
         view = self.view(asof, snapshot)
-        return cross_section(view, fields, universe=universe, entities=entities, lookback=lookback)
+        return cross_section(
+            view,
+            fields,
+            universe=universe,
+            entities=entities,
+            lookback=lookback,
+            store=self._storage,
+        )
 
     def history(
         self,
@@ -99,8 +107,13 @@ def cross_section(
     universe: str | None = None,
     entities: Sequence[str] | None = None,
     lookback: int | None = None,
+    store: DerivedFiles | None = None,
 ) -> pl.DataFrame:
-    """What `PitStore.features` returns, computed from nothing but a view."""
+    """What `PitStore.features` returns, computed from nothing but a view.
+
+    With a `store`, features that `materialize` stored are read from it instead. They're the
+    same to the last bit.
+    """
     as_names(fields)  # refuses a single string
     names = list(dict.fromkeys(fields))
     derived = [name for name in names if name in REGISTRY.names()]
@@ -115,7 +128,10 @@ def cross_section(
         raise ValueError("name either a universe or entities")
     if lookback is not None:
         view = _RecentView(view, lookback)
-    answer = evaluate(derived, view, wanted)
+    if store is None:
+        answer = evaluate(derived, view, wanted)
+    else:
+        answer = evaluate_stored(store, derived, view, wanted)
     latest = view.latest(wanted, stored)
     for name in stored:
         column = latest.filter(pl.col("field") == name)
