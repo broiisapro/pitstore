@@ -6,16 +6,23 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import Any
 
+import polars as pl
 import pytest
 
 from pitstore.service import PitClient, ServiceError
+from pitstore.storage import open_storage
 from pitstore.store import PitStore
+from pitstore.synthetic import generate
 from tests.test_cli import pitstore
 from tests.test_cli_query import ASOF, FIELDS, built, folder
+from tests.test_storage_s3 import CONFIG, a_place, needs_server
 
 __all__ = ["built", "folder"]  # a store with 20 companies in the current folder
 
+REPOSITORY = Path(__file__).parents[1]
+QUESTION: dict[str, Any] = {"universe": "synth_all", "fields": FIELDS.split(","), "asof": ASOF}
 SCRIPT = Path(sys.executable).with_name("pitstore")
 
 
@@ -27,16 +34,16 @@ def port() -> int:
     return found
 
 
-def test_answers_until_it_is_stopped(port: int) -> None:
-    command = [SCRIPT, "serve", "--root", "./store", "--port", str(port)]
+def ask_and_stop(port: int, *options: str) -> pl.DataFrame:
+    """Start a server, ask it one question and stop it with Ctrl-C."""
+    command = [SCRIPT, "serve", "--port", str(port), *options]
     server = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    fields = FIELDS.split(",")
     try:
         with PitClient(f"http://127.0.0.1:{port}") as pit:
             deadline = time.monotonic() + 60
             while True:
                 try:
-                    answer = pit.features(universe="synth_all", fields=fields, asof=ASOF)
+                    answer = pit.features(**QUESTION)
                     break
                 except ServiceError:
                     assert server.poll() is None, server.communicate()
@@ -45,9 +52,30 @@ def test_answers_until_it_is_stopped(port: int) -> None:
     finally:
         server.send_signal(signal.SIGINT)
         out, errors = server.communicate(timeout=60)
-    assert answer.equals(PitStore("store").features(universe="synth_all", fields=fields, asof=ASOF))
     assert (server.returncode, out) == (0, "")
     assert errors == f"serving on http://127.0.0.1:{port} until you press Ctrl-C\n"
+    return answer
+
+
+def test_answers_until_it_is_stopped(port: int) -> None:
+    answer = ask_and_stop(port, "--root", "./store")
+    assert answer.equals(PitStore("store").features(**QUESTION))
+
+
+@needs_server
+def test_answers_from_s3(port: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    in_folder = PitStore("store").features(**QUESTION)
+    monkeypatch.chdir(REPOSITORY)  # where the settings file is
+    # Only the settings may lead to the server.
+    monkeypatch.delenv("AWS_ENDPOINT_URL", raising=False)
+    monkeypatch.delenv("AWS_ENDPOINT_URL_S3", raising=False)
+    with a_place("s3", tmp_path) as place:
+        storage = open_storage(str(place), CONFIG)
+        storage.append("synthetic", generate(7, 20, 3))
+        storage.build()
+        answer = ask_and_stop(port, "--root", str(place), "--config", str(CONFIG))
+    assert answer.height > 10
+    assert answer.equals(in_folder)
 
 
 def test_a_taken_port(port: int) -> None:

@@ -377,11 +377,12 @@ def reproduce(
 def serve(
     root: Root,
     port: Annotated[int, typer.Option(min=1, max=65_535)] = DEFAULT_PORT,
+    config: Config = None,
 ) -> None:
     """Answer questions over HTTP, for programs on this computer only."""
-    _open(root).resolve(None)
+    _open(root, config).resolve(None)
     typer.echo(f"serving on http://127.0.0.1:{port} until you press Ctrl-C", err=True)
-    run_server(root, port=port)
+    run_server(root, port=port, config=config)
 
 
 def _moment(text: str) -> datetime:

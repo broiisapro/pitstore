@@ -10,6 +10,7 @@ ASOF = "2018-06-29T22:00:00Z"
 QUERY = f"--universe synth_all --fields close_adj,ret_21d --asof {ASOF}"
 EVERY = {  # but `bench` and `serve`
     "build": "pitstore build",
+    "serve": "pitstore serve",
     "list": "pitstore snapshot list",
     "show": "pitstore snapshot show",
     "verify": "pitstore snapshot verify",
