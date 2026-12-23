@@ -9,7 +9,7 @@
 #
 #   --from   what to clone. By default the last commit of the project this script is in.
 #
-# It needs about 6 GB of memory.
+# It needs about 7 GB of memory.
 source "$(dirname "$0")/check_common.sh"
 
 clone_and_sync

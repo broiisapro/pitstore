@@ -178,9 +178,9 @@ machine they can be missed: while other programs raised the load from 10 to 23, 
 The first time a question is asked, the files have to be opened, so it's listed apart. If the
 store has [stored features](features.md#stored-features), the first question about features also
 reads the code of pitstore, once per program, for their key. When this table was measured, it did
-that on every store. Median and worst are of the 20 runs after the
-first, and the target is for the median. 5031 days are the trading days of 20 years. The store has
-5.6 million rows in 23 MB. If features are stored at the last session of 2019, `bench` reads those.
+that on every store. Median and worst are of the 20 runs after the first, and the target is for the
+median. 5031 days are the trading days of 20 years. The store has 5.6 million rows in 23 MB. If
+features are stored at the last session of 2019, `bench` reads those.
 
 ### With 1,000 companies over 25 years
 
@@ -209,10 +209,16 @@ Series are always calculated.
 |---|---|---|
 | Rows | 12.7 million, 6.2 million of them closes | none |
 | Size of the store, with 0.5 MB of stored features | 53 MB | 2 GB: met |
-| Most memory used by the whole run | 5.93 GB | 8 GB: met |
+| Most memory used by the whole run | 5.93 to 8.03 GB | 8 GB: **missed** in 3 of 11 runs |
 | Making the rows, and writing them | 1.6 s and 6.8 s | none |
 
 The same machine and day as above, with other programs keeping it busy (a load of about 40).
 Times are the median and worst of the 10 runs after the first. Of two runs this is the slower
 one; in the other the medians of the first three questions were 266, 148 and 1338 ms calculated,
-and 16, 7 and 68 ms stored. It used 6.05 GB.
+and 16, 7 and 68 ms stored.
+
+The memory is from 11 runs, because it differs from run to run: 5.93 and 6.05 GB in the two runs
+above, 7.67 GB in one later on, and 7.21 to 8.03 GB in eight runs on 23 December 2026 at a load of
+6 to 17. Three of those eight went over the limit, by 0.03 GB at most. Most of it goes into making
+and writing the rows: `pitstore ingest synthetic` alone, with as many rows, needed 6.47 to 6.69 GB
+in three runs, and `pitstore bench` on that store less than 1 GB.
