@@ -9,7 +9,7 @@ uv run python -c "from pitstore.service import serve; serve('./store')"
 
 The server listens on `127.0.0.1`, port 8808. It can't be reached from another machine, and there is no setting for that: it has no accounts and no encryption. The store is chosen when it starts, and nothing in a request can name another one.
 
-It stops on Ctrl-C and on `kill`. A port that is taken and a store without a snapshot are errors right at the start. Another port: `serve('./store', port=9000)`.
+It stops on Ctrl-C and on `kill`, after at most 5 more seconds for answers that are being sent. A port that is taken and a store without a snapshot are errors right at the start. Another port: `serve('./store', port=9000)`.
 
 ## From Python
 
@@ -54,24 +54,24 @@ An Arrow stream ends with the eight bytes `FF FF FF FF 00 00 00 00`. Some reader
 | 422 | The question is wrong. The body is `{"error": "UnknownField", "detail": "unknown field 'clsoe'; there are ..."}` |
 | 413 | The question is longer than 1,000,000 bytes |
 | 400 | The request names another host than `127.0.0.1` or `localhost` |
-| 503 | 32 requests are being answered already |
+| 503 | 32 questions are being worked out already. Ask again later |
 | 500 | Trouble inside. The server's own output says what |
 
 `error` is one of `AmbiguousSnapshot`, `CalendarError`, `NaiveTime`, `NoHistory`, `NotAList`, `SnapshotNotFound`, `UnknownField` and `ValueError`. Options that don't exist are refused as well, not ignored.
 
 ## Limits
 
-One question can ask for 10,000 entities, 100 fields and 40,000 days at most. A universe with more members than that is refused too.
+One question can ask for 10,000 different entities, 100 different fields and 40,000 days at most. A universe with more members than that is refused too.
 
-A cross-section is worked out for 500 entities at a time, and the next 500 only once the last part was sent. So the memory needed depends on the parts and not on the whole answer. Measured with made-up numbers in place of a store, to see the server alone, and with higher limits than usual:
+A cross-section is worked out for 500 entities at a time, and each part becomes a batch of the stream. What's longer than 1 MB waits in a temporary file until all parts are there. So the memory needed depends on the parts and not on the whole answer. Measured with made-up numbers in place of a store, to see the server alone, and with higher limits than usual:
 
 | Answer | Memory of the server, at most |
 |---|---|
-| none yet | 161 MB |
-| 7 MB | 190 MB |
-| 65 MB | 200 MB |
-| 260 MB | 208 MB |
+| none yet | 162 MB |
+| 7 MB | 178 MB |
+| 65 MB | 182 MB |
+| 260 MB | 195 MB |
 
-This was on 22 December 2026 on an Apple M5, sampled while the answer was read. A series of one entity is worked out at once, because even 100 years of days are only about 1 MB.
+This was on 22 December 2026 on an Apple M5, sampled 50 times a second at most. A series of one entity is worked out at once, because even 100 years of days are only about 1 MB.
 
-The first part is worked out before the answer starts, so a wrong question always gets a refusal. If something breaks later, the server cuts the connection.
+The whole answer is worked out before it starts, so a wrong question always gets a refusal, and trouble inside a 500.

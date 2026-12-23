@@ -1,5 +1,6 @@
 """One set of questions, asked of a `PitStore` and of a `PitClient` with a running server."""
 
+import json
 import re
 import signal
 import socket
@@ -9,20 +10,23 @@ import threading
 import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
 import httpx
+import numpy as np
 import polars as pl
 import pytest
+from fastapi.testclient import TestClient
 from polars.testing import assert_frame_equal
 
 from pitstore.calendars import CalendarError
 from pitstore.errors import NaiveTime, NotAList, SnapshotNotFound, UnknownField
 from pitstore.features import NoHistory
 from pitstore.service import PitClient, serve
-from pitstore.service.protocol import ServiceError
+from pitstore.service.protocol import SNAPSHOT_HEADER, ServiceError
 from pitstore.service.server import create_app, make_server
 from pitstore.storage import open_storage
 from pitstore.store import PitStore
@@ -113,6 +117,8 @@ def test_a_restated_income(pit: Pit) -> None:
     [
         {"universe": "synth_all", "fields": ["close", "ret_21d", "close"], "asof": ASOF},
         {"universe": "synth_all", "fields": ["mkt_cap"], "asof": ASOF, "lookback": 3},
+        {"universe": "synth_all", "fields": ["close"], "asof": ASOF, "lookback": np.int64(30)},
+        {"universe": "synth_all", "fields": ["close"], "asof": ASOF, "lookback": 10**30},
         {"entities": ("SYN000002", "NOBODY"), "fields": ("fx_usdcad",), "asof": ASOF},
         {"entities": [], "fields": ["close"], "asof": ASOF},
     ],
@@ -203,29 +209,54 @@ def test_a_server_that_is_not_there() -> None:
         client.history("A", "close", "2018-06-01", "2018-06-29", ASOF)
 
 
-def test_an_answer_that_breaks_off_is_an_error() -> None:
-    class Breaking:
-        """Works out the first part and fails at the second."""
+def test_an_answer_that_breaks_off_is_an_error(store: PitStore) -> None:
+    question = {"universe": "synth_all", "fields": ["close"], "asof": ASOF}
+    with TestClient(create_app(store), base_url="http://127.0.0.1") as web:
+        whole = web.post("/v1/features", json=question)
 
-        def __init__(self) -> None:
-            self.asked = 0
+    def answered(content: bytes) -> pl.DataFrame:
+        answer = httpx.Response(200, content=content, headers={SNAPSHOT_HEADER: "a" * 64})
+        with PitClient(transport=httpx.MockTransport(lambda request: answer)) as client:
+            return client.features(universe="synth_all", fields=["close"], asof=ASOF)
 
-        def resolve(self, snapshot: str | None = None) -> str:
-            return "a" * 64
+    assert_frame_equal(answered(whole.content), store.features(**question))
+    for missing in (1, 8, len(whole.content) // 2):
+        with pytest.raises(ServiceError, match="complete"):
+            answered(whole.content[:-missing])
 
-        def features(self, *, entities: list[str], **question: Any) -> pl.DataFrame:
-            self.asked += 1
-            if self.asked > 1:
-                raise RuntimeError("a disk went away")
-            return pl.DataFrame({"entity_id": entities, "close": [1.0] * len(entities)})
 
-    many = [f"E{number:04}" for number in range(1200)]
-    with (
-        running(Breaking()) as address,
-        PitClient(address) as client,
-        pytest.raises(ServiceError, match="complete"),
-    ):
-        client.features(entities=many, fields=["close"], asof=ASOF)
+def test_a_connection_that_breaks_off_is_an_error() -> None:
+    def half_an_answer(listening: socket.socket) -> None:
+        connection, _ = listening.accept()
+        with connection:
+            connection.recv(65_536)
+            connection.sendall(
+                b"HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n"
+                b"x-pitstore-snapshot: aa\r\n\r\n5\r\nhello\r\n"
+            )
+
+    with socket.create_server(("127.0.0.1", 0)) as listening:
+        thread = threading.Thread(target=half_an_answer, args=(listening,), daemon=True)
+        thread.start()
+        port = listening.getsockname()[1]
+        with (
+            PitClient(f"http://127.0.0.1:{port}") as client,
+            pytest.raises(ServiceError, match="complete"),
+        ):
+            client.features(entities=["A"], fields=["close"], asof=ASOF)
+        thread.join(30)
+
+
+def test_silent_connections_do_not_keep_others_out(url: str) -> None:
+    port = int(url.rpartition(":")[2])
+    silent = [socket.create_connection(("127.0.0.1", port)) for _ in range(40)]
+    try:
+        with PitClient(url) as client:
+            answer = client.history("SYN000004", "close", "2018-06-01", "2018-06-29", ASOF)
+            assert answer.height == 21
+    finally:
+        for connection in silent:
+            connection.close()
 
 
 @pytest.mark.parametrize(
@@ -263,8 +294,9 @@ def test_a_port_that_does_not_exist(root: Path) -> None:
         serve(root, port=70_000)
 
 
-@pytest.mark.parametrize("stop", [signal.SIGINT, signal.SIGTERM])
-def test_it_stops_quietly(root: Path, stop: signal.Signals) -> None:
+@contextmanager
+def started(root: Path) -> Iterator[tuple[subprocess.Popen[str], int]]:
+    """`serve` in a process of its own, ready to answer."""
     with socket.socket() as free:
         free.bind(("127.0.0.1", 0))
         port = free.getsockname()[1]
@@ -273,8 +305,10 @@ def test_it_stops_quietly(root: Path, stop: signal.Signals) -> None:
     )
     process = subprocess.Popen(
         [sys.executable, "-c", script, str(root), str(port)],
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-    )  # fmt: skip
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
     try:
         deadline = time.monotonic() + 30
         with PitClient(f"http://127.0.0.1:{port}") as client:
@@ -286,12 +320,35 @@ def test_it_stops_quietly(root: Path, stop: signal.Signals) -> None:
                     assert process.poll() is None
                     assert time.monotonic() < deadline
                     time.sleep(0.05)
-        process.send_signal(stop)
-        output, _ = process.communicate(timeout=10)
+        yield process, port
     finally:
         process.kill()
+
+
+@pytest.mark.parametrize("stop", [signal.SIGINT, signal.SIGTERM])
+def test_it_stops_quietly(root: Path, stop: signal.Signals) -> None:
+    with started(root) as (process, _):
+        process.send_signal(stop)
+        output, _ = process.communicate(timeout=10)
     assert output == ""
     assert process.returncode in {0, -stop}
+
+
+def test_it_stops_although_a_caller_has_stopped_reading(root: Path) -> None:
+    names = [f"{number:05}" + "x" * 90 for number in range(9_500)]
+    body = json.dumps({"entities": names, "fields": ["close"], "asof": ASOF}).encode()
+    head = (
+        "POST /v1/features HTTP/1.1\r\nhost: 127.0.0.1\r\ncontent-type: application/json\r\n"
+        f"content-length: {len(body)}\r\n\r\n"
+    )
+    with started(root) as (process, port), socket.socket() as caller:
+        caller.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+        caller.connect(("127.0.0.1", port))
+        caller.sendall(head.encode() + body)
+        assert caller.recv(300).startswith(b"HTTP/1.1 200")
+        process.send_signal(signal.SIGTERM)
+        process.communicate(timeout=15)
+    assert process.returncode in {0, -signal.SIGTERM}
 
 
 def test_without_the_extra_the_client_works_and_serve_says_what_is_missing() -> None:
@@ -323,7 +380,7 @@ def test_the_demo_without_a_server() -> None:
         [sys.executable, str(DEMO), "http://127.0.0.1:1"], capture_output=True, text=True
     )
     assert done.returncode == 1
-    assert "pitstore serve" in done.stderr
+    assert "docs/service.md" in done.stderr
     assert "Traceback" not in done.stderr
 
 

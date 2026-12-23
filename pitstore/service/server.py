@@ -9,18 +9,21 @@ from collections.abc import Callable, Iterable, Iterator
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import date, datetime
-from io import BytesIO
-from itertools import batched, chain
+from itertools import batched
 from pathlib import Path
-from typing import Annotated
+from tempfile import SpooledTemporaryFile
+from threading import BoundedSemaphore
+from typing import IO, Annotated, Any
 
 import polars as pl
 import pyarrow as pa
 import uvicorn
 from fastapi import FastAPI, Request, Response
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, FailFast, Field, model_validator
+from starlette.exceptions import HTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from pitstore.errors import NaiveTime
@@ -35,7 +38,12 @@ ENTITIES_AT_ONCE = 500
 entities with each other, so the parts together are the whole answer."""
 ROWS_AT_ONCE = 8192
 LARGEST_QUESTION = 1_000_000  # bytes
+LONGEST_REFUSAL = 1_000  # characters
 QUESTIONS_AT_ONCE = 32
+IN_MEMORY = 1_000_000
+"""An answer with more bytes than this waits in a temporary file until it's sent."""
+SECONDS_TO_FINISH = 5
+"""How long answers that are being sent may take once the server is told to stop."""
 
 
 @dataclass(frozen=True)
@@ -56,10 +64,20 @@ def _writable(text: str) -> str:
 
 
 Text = Annotated[str, AfterValidator(_writable)]
+# Without `FailFast` a list of a million wrong names makes a million errors.
+Texts = Annotated[list[Text], FailFast()]
 
 
 class _Question(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    @model_validator(mode="before")
+    @classmethod
+    def _only_known_options(cls, given: Any) -> Any:
+        """One error for all unknown options, where pydantic would make one for each."""
+        if isinstance(given, dict):
+            for name in given:
+                if name not in cls.model_fields:
+                    raise ValueError(f"there is no option {name[:50]!r}")
+        return given
 
     asof: Text
     snapshot: Text | None = None
@@ -68,10 +86,10 @@ class _Question(BaseModel):
 class FeaturesQuestion(_Question):
     """The arguments of `PitStore.features`."""
 
-    fields: list[Text]
+    fields: Texts
     universe: Text | None = None
-    entities: list[Text] | None = None
-    lookback: Annotated[int, Field(strict=True, le=1_000_000)] | None = None
+    entities: Texts | None = None
+    lookback: Annotated[int, Field(strict=True)] | None = None
 
 
 class HistoryQuestion(_Question):
@@ -85,15 +103,16 @@ class HistoryQuestion(_Question):
 
 @dataclass(frozen=True)
 class Answer:
-    """The parts of an Arrow stream, each worked out when it's asked for."""
+    """A whole Arrow stream, ready to be sent."""
 
     snapshot: str
-    parts: Iterator[bytes]
+    stream: IO[bytes]
 
 
 def create_app(pit: PitStore, limits: Limits | None = None) -> FastAPI:
     """The web API for one store."""
     allowed = limits or Limits()
+    free = BoundedSemaphore(QUESTIONS_AT_ONCE)
     app = FastAPI(
         title="pitstore",
         docs_url=None,  # these pages would load scripts from elsewhere
@@ -112,13 +131,28 @@ def create_app(pit: PitStore, limits: Limits | None = None) -> FastAPI:
         )
         return _refuse("ValueError", "; ".join(problems))
 
+    @app.exception_handler(HTTPException)
+    async def not_readable(request: Request, error: HTTPException) -> Response:
+        if error.status_code == 400:  # only when the body can't be read at all
+            return _refuse("ValueError", "the question isn't JSON that can be read")
+        return await http_exception_handler(request, error)
+
+    def respond(work: Callable[[], Answer]) -> Response:
+        if not free.acquire(blocking=False):
+            detail = f"{QUESTIONS_AT_ONCE} questions are being worked out already; ask again later"
+            return JSONResponse({"error": "Busy", "detail": detail}, status_code=503)
+        try:
+            return _respond(work)
+        finally:
+            free.release()
+
     @app.post("/v1/features")
     def features(question: FeaturesQuestion) -> Response:
-        return _respond(lambda: answer_features(pit, question, allowed))
+        return respond(lambda: answer_features(pit, question, allowed))
 
     @app.post("/v1/history")
     def history(question: HistoryQuestion) -> Response:
-        return _respond(lambda: answer_history(pit, question, allowed))
+        return respond(lambda: answer_history(pit, question, allowed))
 
     return app
 
@@ -131,7 +165,7 @@ def make_server(pit: PitStore, port: int) -> uvicorn.Server:
             host=HOST,
             port=port,
             log_level="warning",
-            limit_concurrency=QUESTIONS_AT_ONCE,
+            timeout_graceful_shutdown=SECONDS_TO_FINISH,
         )
     )
 
@@ -161,7 +195,8 @@ def _listen(port: int) -> socket.socket:
 
 def answer_features(pit: PitStore, question: FeaturesQuestion, limits: Limits) -> Answer:
     asof = _moment(question.asof)
-    _at_most(limits.fields, len(question.fields), "fields")
+    fields = list(dict.fromkeys(question.fields))
+    _at_most(limits.fields, len(fields), "fields")
     snapshot = pit.resolve(question.snapshot)  # all parts from the same one
     if question.entities is not None and question.universe is None:
         entities = as_names(question.entities)
@@ -174,14 +209,14 @@ def answer_features(pit: PitStore, question: FeaturesQuestion, limits: Limits) -
     frames = (
         pit.features(
             entities=list(part),
-            fields=question.fields,
+            fields=fields,
             asof=asof,
             snapshot=snapshot,
             lookback=question.lookback,
         )
         for part in parts
     )
-    return Answer(snapshot, _stream(frames))
+    return Answer(snapshot, _write(frames))
 
 
 def answer_history(pit: PitStore, question: HistoryQuestion, limits: Limits) -> Answer:
@@ -190,40 +225,39 @@ def answer_history(pit: PitStore, question: HistoryQuestion, limits: Limits) -> 
     _at_most(limits.days, (end - start).days + 1, "days")
     snapshot = pit.resolve(question.snapshot)
     rows = pit.history(question.entity, question.field, start, end, asof, snapshot)
-    return Answer(snapshot, _stream(rows.iter_slices(ROWS_AT_ONCE) if len(rows) else [rows]))
+    return Answer(snapshot, _write(rows.iter_slices(ROWS_AT_ONCE) if len(rows) else [rows]))
 
 
-def _stream(frames: Iterable[pl.DataFrame]) -> Iterator[bytes]:
-    """Arrow's stream format, one part for each frame and one that ends it.
+def _write(frames: Iterable[pl.DataFrame]) -> IO[bytes]:
+    """The frames in Arrow's stream format, a batch for each.
 
-    The first frame is worked out right away. A mistake in the question shows there, while the
-    answer can still be a refusal.
+    All of them are worked out before the answer starts, because after that a mistake in the
+    question couldn't be refused any more. The file keeps the memory the same for any length.
     """
     rest = iter(frames)
-    first = next(rest)
-
-    def parts() -> Iterator[bytes]:
-        sink = BytesIO()
-        schema = _table(first).schema
-        with pa.ipc.new_stream(sink, schema) as writer:
-            for frame in chain([first], rest):
+    first = _table(next(rest))
+    file = SpooledTemporaryFile(max_size=IN_MEMORY)  # noqa: SIM115  # closed once it's sent
+    try:
+        with pa.ipc.new_stream(file, first.schema) as writer:
+            writer.write_table(first)
+            for frame in rest:
                 writer.write_table(_table(frame))
-                yield _take(sink)
-        yield _take(sink)
+        file.seek(0)
+    except BaseException:
+        file.close()
+        raise
+    return file
 
-    return parts()
+
+def _parts(file: IO[bytes]) -> Iterator[bytes]:
+    with file:
+        while part := file.read(65_536):
+            yield part
 
 
 def _table(frame: pl.DataFrame) -> pa.Table:
     """In types that every version of Arrow can read."""
     return frame.to_arrow(compat_level=pl.CompatLevel.oldest()).combine_chunks()
-
-
-def _take(sink: BytesIO) -> bytes:
-    written = sink.getvalue()
-    sink.seek(0)
-    sink.truncate()
-    return written
 
 
 def _respond(work: Callable[[], Answer]) -> Response:
@@ -235,11 +269,13 @@ def _respond(work: Callable[[], Answer]) -> Response:
             raise
         return _refuse(name, str(error))
     return StreamingResponse(
-        answer.parts, media_type=ARROW_STREAM, headers={SNAPSHOT_HEADER: answer.snapshot}
+        _parts(answer.stream), media_type=ARROW_STREAM, headers={SNAPSHOT_HEADER: answer.snapshot}
     )
 
 
 def _refuse(error: str, detail: str) -> JSONResponse:
+    if len(detail) > LONGEST_REFUSAL:  # it repeats a part of the question
+        detail = detail[:LONGEST_REFUSAL] + "..."
     return JSONResponse({"error": error, "detail": detail}, status_code=422)
 
 
