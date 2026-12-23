@@ -92,6 +92,16 @@ class Store(Storage):
         """The ids of all complete ingests, oldest first."""
         return self._names("ingests", ingest_path)
 
+    def record(self, ingest_id: str) -> Mapping[str, Any]:
+        """Where the rows of an ingest came from: `source`, `settings`, `files` and `raw`.
+
+        `files` and `raw` name each file with its SHA-256.
+        """
+        try:
+            return self._record(ingest_id)[1]
+        except FileNotFoundError as error:
+            raise SnapshotNotFound(f"there is no ingest {ingest_id!r}") from error
+
     def build(self) -> str:
         """Make a snapshot of every complete ingest and return its id.
 
