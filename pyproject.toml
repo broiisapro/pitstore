@@ -1,6 +1,6 @@
 [project]
 name = "pitstore"
-version = "1.1.0"
+version = "1.1.1"
 description = "Bitemporal point-in-time data store for quant research: as-of queries, corporate actions on read, survivorship-free universes, reproducible snapshots."
 readme = "README.md"
 license = "MIT"
