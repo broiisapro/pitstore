@@ -41,7 +41,17 @@ def adjusted_closes(
         pl.lit(sessions[0]).alias("first"),
         pl.min_horizontal("newest", pl.lit(end)).alias("last"),
     )
-    return adjust(view, session_grid(spans, calendar), spans, calendar)
+    # Read up to the newest close even if `end` is earlier: a later dividend changes the
+    # prices before it, and its factor needs the close of the session before its ex-date.
+    closes = stored_closes(view, spans["entity_id"].to_list(), sessions[0], sessions[-1])
+    return adjust(session_grid(spans, calendar), spans, closes, view.actions(entities), calendar)
+
+
+def stored_closes(view: AsOfView, entities: Sequence[str], first: date, last: date) -> pl.DataFrame:
+    """Raw closes as `entity_id`, `session` and `close`."""
+    return view.history(entities, ["close"], first, last).select(
+        "entity_id", pl.col("valid_from").alias("session"), pl.col("value").alias("close")
+    )
 
 
 def newest_sessions(
@@ -69,19 +79,18 @@ def session_grid(spans: pl.DataFrame, calendar: TradingCalendar) -> pl.DataFrame
 
 
 def adjust(
-    view: AsOfView, grid: pl.DataFrame, spans: pl.DataFrame, calendar: TradingCalendar
+    grid: pl.DataFrame,
+    spans: pl.DataFrame,
+    closes: pl.DataFrame,
+    actions: pl.DataFrame,
+    calendar: TradingCalendar,
 ) -> pl.DataFrame:
-    """`grid` with `close` and `close_adj`. `spans` has the `first` and `newest` session."""
-    first, last = spans["first"].min(), spans["newest"].max()
-    if not (isinstance(first, date) and isinstance(last, date)):
-        return pl.DataFrame(schema=_COLUMNS)
-    entities = spans["entity_id"].to_list()
-    # Read up to the newest close even if the grid ends earlier: a later dividend changes the
-    # prices before it, and its factor needs the close of the session before its ex-date.
-    closes = view.history(entities, ["close"], first, last).select(
-        "entity_id", pl.col("valid_from").alias("session"), pl.col("value").alias("close")
-    )
-    actions = view.actions(entities).join(spans, on="entity_id")
+    """`grid` with `close` and `close_adj`.
+
+    `spans` has the `first` and `newest` session of each entity, and `closes` must hold every
+    raw close between the two, also after the last session of the grid.
+    """
+    actions = actions.join(spans, on="entity_id")
     actions = actions.filter(
         pl.col("ex_date") > pl.col("first"), pl.col("ex_date") <= pl.col("newest")
     )
