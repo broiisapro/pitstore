@@ -1,6 +1,6 @@
 """`PitStore`: every question about the past goes through here."""
 
-from collections.abc import Callable, Hashable, Sequence
+from collections.abc import Sequence
 from datetime import date, datetime
 from pathlib import Path
 
@@ -106,7 +106,6 @@ def cross_section(
         raise ValueError("name either a universe or entities")
     if lookback is not None:
         view = _RecentView(view, lookback)
-    view = _RememberingView(view)
     answer = evaluate(derived, view, wanted)
     latest = view.latest(wanted, stored)
     for name in stored:
@@ -135,49 +134,6 @@ class OpenFiles:
         if key not in self._opened:
             self._opened[key] = self._storage.dataset(*key)
         return self._opened[key]
-
-
-class _RememberingView:
-    """A view that answers the same question once, for as long as one call takes.
-
-    Most features begin with the newest close of every entity.
-    """
-
-    def __init__(self, view: AsOfView) -> None:
-        self._view = view
-        self._answers: dict[Hashable, pl.DataFrame] = {}
-
-    @property
-    def asof(self) -> datetime:
-        return self._view.asof
-
-    @property
-    def snapshot_id(self) -> str:
-        return self._view.snapshot_id
-
-    def latest(
-        self, entities: Sequence[str], fields: Sequence[str], *, lookback: int | None = None
-    ) -> pl.DataFrame:
-        key = ("latest", tuple(entities), tuple(fields), lookback)
-        return self._once(key, lambda: self._view.latest(entities, fields, lookback=lookback))
-
-    def history(
-        self, entities: Sequence[str], fields: Sequence[str], start: date, end: date
-    ) -> pl.DataFrame:
-        key = ("history", tuple(entities), tuple(fields), start, end)
-        return self._once(key, lambda: self._view.history(entities, fields, start, end))
-
-    def actions(self, entities: Sequence[str]) -> pl.DataFrame:
-        key = ("actions", tuple(entities))
-        return self._once(key, lambda: self._view.actions(entities))
-
-    def members(self, universe: str) -> list[str]:
-        return self._view.members(universe)
-
-    def _once(self, key: Hashable, ask: Callable[[], pl.DataFrame]) -> pl.DataFrame:
-        if key not in self._answers:
-            self._answers[key] = ask()
-        return self._answers[key].clone()  # a feature may change its copy
 
 
 class _RecentView:
