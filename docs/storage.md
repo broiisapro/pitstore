@@ -49,9 +49,30 @@ A later ingest only adds files, so it doesn't change an older snapshot or what i
 
 `verify` reads every file and names each one that's missing, that changed, or that is damaged and can't be read any more. It doesn't check `raw/`, which isn't part of a snapshot; the records hold those hashes.
 
-`build` checks as well. It raises `DamagedStore` if a file isn't what its record says, or if anything in the newest snapshot has changed or gone, because a new id would hide that. Put the file back to go on.
+### What a build reads
+
+`build` starts from the newest snapshot and reads only the files that came after it, so its time depends on what's new and not on the size of the store. The id is the same as if it had read everything.
+
+It raises `DamagedStore` if a new file isn't what its record says, or if any file of the newest snapshot is missing, because a new id would hide that. Put the file back to go on.
+
+A file that was changed after the newest snapshot isn't noticed by a normal build. The new snapshot keeps the hash that the file should have, so `verify` still names it. `build(full=True)` reads every file and refuses such a store.
 
 `dataset` only opens files and doesn't hash them. Run `verify` first if the files may have been touched.
+
+## Comparing two snapshots
+
+`diff(storage, a, b)` says what `b` has that `a` doesn't, and the other way round:
+
+```python
+from pitstore.storage import diff
+
+storage.append("synthetic", generate(seed=8, entities=20, years=5))
+print("\n".join(diff(storage, snapshot, storage.build()).lines()))
+```
+
+The result has the files that were added and removed, and for each field the number of rows added and removed and how many of the added ones are corrections. A correction is a row for an entity, field and `valid_from` that `a` has already, with another value or another `valid_to` than the newest version there. The same value sent again isn't one.
+
+Files are taken as the manifests list them. `verify` is what checks them.
 
 ## What happens in a crash
 

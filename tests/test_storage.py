@@ -353,15 +353,22 @@ def test_unrelated_files_are_not_ingests(tmp_path: Path, rows: pa.Table, other: 
     assert storage.append("synthetic", other)[:7] == "000002-"
 
 
-def test_the_example_on_the_page(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_example_on_the_page(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     page = (Path(__file__).parents[1] / "docs/storage.md").read_text()
     monkeypatch.chdir(tmp_path)
     names: dict[str, Any] = {}
-    exec(page.split("```python\n", 1)[1].split("```", 1)[0], names)
+    first, comparing = re.findall(r"```python\n(.*?)```", page, re.DOTALL)
+    exec(first, names)
     assert re.findall(r"\d{6}-synthetic-[0-9a-f]{8}", page) == [names["ingest_id"]]
     assert names["storage"].snapshots() == [names["snapshot"]]
     shown = re.findall(r"\b[0-9a-f]{12}\b", page)
     assert shown == [names["snapshot"][:12]]
+    exec(comparing, names)
+    printed = capsys.readouterr().out.splitlines()
+    assert printed[0] == f"from {names['snapshot']}"
+    assert any(line.startswith("facts/price ") for line in printed)
 
 
 def test_a_url_is_not_taken_for_a_folder() -> None:
