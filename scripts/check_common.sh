@@ -49,8 +49,8 @@ clone_and_sync() {
     check "uv sync --frozen"
 }
 
-# The id that the `build` just checked has printed, without its warnings. If it failed there is none, and what
-# needs the id fails too.
+# The id that the `build` just checked has printed, without its warnings. If it failed
+# there is none, and what needs the id fails too.
 snapshot_id() {
     head -n 1 "$work/log" | grep -E '^[0-9a-f]{64}$' || echo no-snapshot
 }
