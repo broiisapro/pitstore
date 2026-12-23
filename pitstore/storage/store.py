@@ -7,6 +7,7 @@ of every ingest there was, so later ingests don't touch it.
 
 import hashlib
 import json
+import re
 import unicodedata
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import suppress
@@ -48,6 +49,8 @@ from pitstore.storage.files import Files
 
 RECORD_FORMAT = 1
 SHORTEST_PREFIX = 8
+_FEATURE = re.compile(r"[a-z][a-z0-9_]*")
+_KEY = re.compile(r"[0-9a-f]{64}")
 _NOTHING: Mapping[str, Any] = MappingProxyType({})
 
 
@@ -196,6 +199,32 @@ class Store(Storage):
         ]
         return ds.dataset(paths, SCHEMA, format="parquet", filesystem=self._files.filesystem)
 
+    def put_derived(self, feature: str, key: str, rows: pa.Table) -> None:
+        """Keep what was computed for a feature, sorted by `entity_id`.
+
+        `key` is a SHA-256 of everything the values depend on, so the same key with other
+        values is a mistake and raises `DamagedStore`. No snapshot contains these files.
+        """
+        path = _derived_path(feature, key)
+        content = write_table(rows, sort_key=["entity_id"])
+        with self._files.lock():
+            if not self._files.exists(path):
+                self._files.write_new(path, content)
+            elif self._files.read(path) != content:
+                raise DamagedStore(f"{path} holds other values for the same key")
+
+    def get_derived(self, feature: str, key: str) -> pa.Table | None:
+        """What `put_derived` kept, or None. Raises `DamagedStore` if it can't be read."""
+        path = _derived_path(feature, key)
+        try:
+            content = self._files.read(path)
+        except FileNotFoundError:
+            return None
+        try:
+            return read_table(content)
+        except (ValueError, OSError, pa.ArrowException) as error:
+            raise DamagedStore(f"{path} is damaged; it can be deleted") from error
+
     def _names(self, folder: str, path_of: Callable[[str], str]) -> list[str]:
         """The ids that files in a folder are named after. Other files are none of ours."""
         found = []
@@ -290,6 +319,14 @@ class Store(Storage):
             "raw": raw_files,
         }
         self._files.write_new(ingest_path(ingest_id), canonical_json(record))
+
+
+def _derived_path(feature: str, key: str) -> str:
+    if not _FEATURE.fullmatch(feature):
+        raise InvalidPath(f"{feature!r} is not the name of a feature")
+    if not _KEY.fullmatch(key):
+        raise InvalidPath(f"{key!r} is not a SHA-256")
+    return f"derived/{feature}/{key}.parquet"
 
 
 def _sha256(content: bytes) -> str:

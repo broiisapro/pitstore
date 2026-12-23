@@ -74,6 +74,14 @@ The result has the files that were added and removed, and for each field the num
 
 Files are taken as the manifests list them. `verify` is what checks them.
 
+## Stored features
+
+`put_derived(feature, key, rows)` keeps values that were computed from a snapshot in `derived/<feature>/<key>.parquet`, and `get_derived(feature, key)` gives them back sorted by entity, or None if there are none. The key is a SHA-256 of everything the values depend on; whoever computes them makes it.
+
+- They're never part of a snapshot, so ids stay the same and `verify` doesn't check them. A file that can't be read raises `DamagedStore`, but one that was changed and can still be read isn't noticed.
+- The same values under the same key again change nothing. Other values are refused, because then either the key or one of the two is wrong.
+- `derived/` can be deleted at any time while nobody uses the store. Everything in it can be computed again.
+
 ## What happens in a crash
 
 This is about a process that dies or is killed, which the tests cover at every step.
