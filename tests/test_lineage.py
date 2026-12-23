@@ -139,6 +139,22 @@ def test_a_withdrawal_and_a_leaving_were_used() -> None:
     assert numbers(at(5, 1), ("close",), *left, **everyone) == [2]
 
 
+def test_a_return_used_both_prices_and_the_split_between_them() -> None:
+    thursday, friday = date(2018, 6, 28), date(2018, 6, 29)
+    rows = [
+        row(date(2018, 6, 27), at(6, 27, 22), 9.0, field="close", ingest=1),  # not needed
+        row(thursday, at(6, 28, 22), 10.0, field="close", ingest=2),
+        row(friday, at(6, 29, 22), 5.0, field="close", ingest=3),
+        row(friday, at(6, 1), 3.0, field="split", ingest=4),
+    ]
+    assert numbers(at(6, 30), ("close",), *rows) == [3]
+    assert numbers(at(6, 30), ("ret_1d",), *rows) == [2, 3, 4]
+    corrected = row(friday, at(6, 20), 2.0, field="split", ingest=5)
+    assert numbers(at(6, 30), ("ret_1d",), *rows, corrected) == [2, 3, 5]
+    called_off = row(friday, at(6, 25), None, field="split", ingest=6)
+    assert numbers(at(6, 30), ("ret_1d",), *rows, corrected, called_off) == [2, 3, 6]
+
+
 def test_a_value_too_old_for_the_lookback_was_not_used() -> None:
     rows = [row(Q1, at(5, 1), 1.0, ingest=1), row(Q2, at(5, 1), 2.0, ingest=2, entity="BBB")]
     both: dict[str, Any] = {"entities": ("AAA", "BBB")}
