@@ -120,7 +120,28 @@ def test_price_features_match_their_definitions(market: tuple[Rows, int]) -> Non
 def test_a_series_agrees_with_asking_for_one_session(
     market: tuple[Rows, int], earlier: int
 ) -> None:
-    rows, asked = market
+    compare_series_with_sessions(*market, earlier)
+
+
+def test_a_series_before_a_dividend_whose_factor_is_unknown() -> None:
+    """The close of 7 November is missing, and the dividend goes ex on the 8th."""
+    ex_date = DAYS.index(date(2018, 11, 8))
+    rows = [
+        row("close", 100.0 + position % 7, day)
+        for position, day in enumerate(DAYS)
+        if position != ex_date - 1
+    ]
+    rows += [row("volume", 100.0, one["valid_from"]) for one in rows]
+    rows.append(row("dividend", 0.25, DAYS[ex_date]))
+    sixth = DAYS[ex_date - 2]
+    before = evaluate(["ret_1d"], view(evening(sixth), *rows), ["AAA"])
+    assert before["ret_1d"].item() is not None
+    later = evaluate_history("ret_1d", view(evening(DAYS[NEWEST]), *rows), "AAA", sixth, sixth)
+    assert later["value"].to_list() == [None]
+    compare_series_with_sessions(rows, NEWEST, NEWEST - ex_date + 2)
+
+
+def compare_series_with_sessions(rows: Rows, asked: int, earlier: int) -> None:
     asof = evening(DAYS[asked])
     seen = view(asof, *rows)
     newest = evaluate(PRICE_FEATURES, seen, ["AAA"])
@@ -129,6 +150,15 @@ def test_a_series_agrees_with_asking_for_one_session(
     cut = view(asof, *[one for one in rows if one["valid_from"] <= session])
     then = evaluate(PRICE_FEATURES, cut, ["AAA"])
     traded = any(one["field"] == "close" and one["valid_from"] == session for one in rows)
+    # A later dividend without a close on the session before it: its factor is unknown, and so
+    # is every adjusted price before it. The shorter view hasn't got that dividend.
+    closes = {one["valid_from"] for one in rows if one["field"] == "close"}
+    unknown = any(
+        one["field"] == "dividend"
+        and session < one["valid_from"] <= DAYS[asked]
+        and DAYS[DAYS.index(one["valid_from"]) - 1] not in closes
+        for one in rows
+    )
     for name in PRICE_FEATURES:
         series = evaluate_history(name, seen, "AAA", DAYS[asked - 40], DAYS[asked])
         # The newest value is the same to the last bit, whichever way it's asked for.
@@ -136,7 +166,8 @@ def test_a_series_agrees_with_asking_for_one_session(
         whole = dict(zip(series["session"], series["value"], strict=True))
         # `close_adj` differs by design: later splits change the older prices.
         if traded and name != "close_adj":
-            assert whole[session] == close_to(then[name].item()), name
+            wanted = None if unknown and name != "dollar_volume_21d" else then[name].item()
+            assert whole[session] == close_to(wanted), name
 
 
 @settings(max_examples=20, deadline=None)
