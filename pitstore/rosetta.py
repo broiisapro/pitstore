@@ -6,7 +6,6 @@ comes out wrong without an error. A Mac with an Intel processor has no Rosetta.
 """
 
 import platform
-import sys
 
 MESSAGE = """\
 error: this Python is built for Intel and runs under Rosetta, where Polars can lose data \
@@ -18,7 +17,7 @@ Use a Python built for Apple silicon. In a clone of pitstore:
 
 def is_translated() -> bool:
     """Whether Rosetta translates this program."""
-    if sys.platform != "darwin" or platform.machine() != "x86_64":
+    if platform.system() != "Darwin" or platform.machine() != "x86_64":
         return False
     try:
         import ctypes  # some builds of Python don't have it

@@ -17,7 +17,7 @@ ROOT = Path(__file__).parents[2]
 
 def has_translated_python() -> bool:
     """Apple's own Python holds code for both processors, so `arch` can start the Intel half."""
-    if sys.platform != "darwin" or platform.machine() != "arm64":
+    if platform.system() != "Darwin" or platform.machine() != "arm64":
         return False
     # Without the developer tools, starting that Python would open a window.
     if subprocess.run(["xcode-select", "-p"], capture_output=True, check=False).returncode:
@@ -56,17 +56,17 @@ class FakeSystem:
 @pytest.mark.parametrize(
     ("system", "machine", "answer", "refused"),
     [
-        ("darwin", "x86_64", 1, True),
-        ("darwin", "x86_64", None, False),  # a Mac with an Intel processor
-        ("darwin", "arm64", 0, False),
-        ("linux", "x86_64", None, False),
-        ("linux", "aarch64", None, False),
+        ("Darwin", "x86_64", 1, True),
+        ("Darwin", "x86_64", None, False),  # a Mac with an Intel processor
+        ("Darwin", "arm64", 0, False),
+        ("Linux", "x86_64", None, False),
+        ("Linux", "aarch64", None, False),
     ],
 )
 def test_only_rosetta_is_refused(
     monkeypatch: pytest.MonkeyPatch, system: str, machine: str, answer: int | None, refused: bool
 ) -> None:
-    monkeypatch.setattr(sys, "platform", system)
+    monkeypatch.setattr(platform, "system", lambda: system)
     monkeypatch.setattr(platform, "machine", lambda: machine)
     monkeypatch.setattr(ctypes, "CDLL", lambda _: FakeSystem(answer))
     if refused:
@@ -78,7 +78,7 @@ def test_only_rosetta_is_refused(
 
 
 def test_a_python_without_ctypes_still_starts(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(platform, "system", lambda: "Darwin")
     monkeypatch.setattr(platform, "machine", lambda: "x86_64")
     monkeypatch.setitem(sys.modules, "ctypes", None)
     rosetta.refuse()
