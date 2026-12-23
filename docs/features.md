@@ -93,11 +93,36 @@ def book_to_market(panel): ...
 
 ### Code hash
 
-`pitstore.features.code.code_hash(name)` is a SHA-256 of all the code that can change a feature's value. It will decide whether a stored value may still be used (planned). It starts at the feature's function and follows every name into `pitstore/features/`, `corpactions/` and `calendars.py`, so a change to a helper changes the hash of the features that use it and of no other. Comments, docstrings and layout don't count.
+`pitstore.features.code.code_hash(name)` is a SHA-256 of all the code that can change a feature's value. It decides whether a stored value may still be used. It starts at the feature's function and follows every name into `pitstore/features/`, `corpactions/` and `calendars.py`, so a change to a helper changes the hash of the features that use it and of no other. Comments, docstrings and layout don't count.
 
 This works by reading the code, and code that hides its names is refused: `getattr`, `import *`, or a statement at the top level of a module that isn't an import, function, class or constant. A test also runs every feature and checks that no function ran which its hash leaves out.
 
 It doesn't cover the rest of pitstore, Polars, NumPy or `exchange_calendars`.
+
+### Stored features
+
+`materialize` works features out for every entity in a snapshot and keeps the values in the store. `evaluate_stored` gives the same answer as `evaluate`, to the last bit, but reads what's stored and calculates only the rest.
+
+```python
+from datetime import UTC, datetime
+
+from pitstore.features.materialize import evaluate_stored, materialize
+from pitstore.query import SnapshotView
+from pitstore.storage import open_storage
+
+store = open_storage("demo")
+moments = ["2018-06-29T22:00:00Z", "2018-07-31T22:00:00Z"]
+print(materialize(store, ["ret_21d", "mkt_cap"], moments))
+
+view = SnapshotView(store, store.resolve(None), datetime(2018, 6, 29, 22, tzinfo=UTC))
+evaluate_stored(store, ["ret_21d", "mkt_cap"], view, ["SYN000001", "SYN000002"])
+```
+
+A stored value is used only if all of this is the same: the snapshot, the moment to the microsecond, the feature's code hash, the versions of Polars, NumPy, `exchange_calendars` and pitstore, and the kind of machine. Otherwise it's calculated again. Old files are never used by mistake, but they stay in `derived/` until you delete them, which is safe while nobody uses the store.
+
+- Asking with a `lookback` never uses stored values, because the answer is different.
+- A feature's value for one entity must not depend on which other entities were asked for. That's true for all ten. A rank among the entities asked for can't be stored.
+- Restart Python after changing code. The hash reads the files, and a running program may still hold the old code.
 
 ## Known limits
 
