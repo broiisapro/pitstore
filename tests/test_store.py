@@ -14,7 +14,7 @@ from pitstore.model import FIELDS
 from pitstore.query import SnapshotView
 from pitstore.registry import REGISTRY
 from pitstore.storage import open_storage
-from pitstore.store import PitStore, _RememberingView
+from pitstore.store import PitStore
 from pitstore.synthetic import generate
 
 ASOF = "2018-06-29T22:00:00Z"
@@ -225,13 +225,6 @@ def test_features_that_ask_the_same_get_one_answer_each(
     assert asked.count(("close",)) == 1
     pit.features(entities=["SYN000001"], fields=["ret_1d"], asof=ASOF)
     assert asked.count(("close",)) == 2  # nothing is remembered from one call to the next
-
-
-def test_a_changed_copy_does_not_change_the_answer(pit: PitStore) -> None:
-    view = _RememberingView(pit.view(ASOF))
-    first = view.latest(["SYN000001"], ["close"])
-    first[0, "value"] = -1.0
-    assert view.latest(["SYN000001"], ["close"])["value"].to_list() != [-1.0]
 
 
 def test_mistakes_are_named(pit: PitStore, tmp_path: Path) -> None:

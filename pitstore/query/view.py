@@ -20,24 +20,19 @@ from pitstore.interfaces import ACTION_COLUMNS, VIEW_COLUMNS, as_names
 from pitstore.model import FIELDS, UNIVERSES, Group, group_of
 from pitstore.policies import new_york_day, to_utc
 
-_LATEST = """
-SELECT
-    entity_id,
-    field,
-    CASE WHEN date_diff('day', valid_from, $today) > $lookback THEN NULL ELSE value END AS value,
-    valid_from,
-    valid_to,
-    known_at
-FROM facts
-WHERE known_at <= $asof
-QUALIFY row_number() OVER (
-    PARTITION BY entity_id, field
-    ORDER BY valid_from DESC, known_at DESC, ingest_id DESC
-) = 1
+NEWEST_PER_FIELD = """
+WITH newest AS (
+    FROM facts
+    WHERE known_at <= $asof
+    QUALIFY row_number() OVER (
+        PARTITION BY entity_id, field
+        ORDER BY valid_from DESC, known_at DESC, ingest_id DESC
+    ) = 1
+)
 """
-"""Without a lookback the comparison is with NULL, so the value stays."""
+"""The one row that answers `latest`, for each entity and field."""
 
-_NEWEST_PER_DAY = """
+NEWEST_PER_DAY = """
 WITH newest AS (
     FROM facts
     WHERE known_at <= $asof
@@ -53,22 +48,35 @@ Conditions on the value come after this. Any earlier, a withdrawn row would be d
 the version it replaced would come back.
 """
 
+_LATEST = f"""
+{NEWEST_PER_FIELD}
+SELECT
+    entity_id,
+    field,
+    CASE WHEN date_diff('day', valid_from, $today) > $lookback THEN NULL ELSE value END AS value,
+    valid_from,
+    valid_to,
+    known_at
+FROM newest
+"""
+"""Without a lookback the comparison is with NULL, so the value stays."""
+
 _HISTORY = f"""
-{_NEWEST_PER_DAY}
+{NEWEST_PER_DAY}
 SELECT entity_id, field, value, valid_from, valid_to, known_at
 FROM newest
 """
 """The range is applied while reading. It keeps or drops all versions of a day together."""
 
 _ACTIONS = f"""
-{_NEWEST_PER_DAY}
+{NEWEST_PER_DAY}
 SELECT entity_id, field AS kind, value, valid_from AS ex_date, known_at
 FROM newest
 WHERE value IS NOT NULL
 """
 
 _MEMBERS = f"""
-{_NEWEST_PER_DAY}
+{NEWEST_PER_DAY}
 SELECT DISTINCT entity_id
 FROM newest
 WHERE value IS NOT NULL
@@ -80,7 +88,7 @@ RECENT_DAYS = 370
 """How far back `latest` looks at first. Only the speed depends on it, never the answer."""
 
 _EVENTS = Group("actions", "events")
-_KINDS = tuple(sorted(field for field, group in FIELDS.items() if group == _EVENTS))
+ACTION_KINDS = tuple(sorted(field for field, group in FIELDS.items() if group == _EVENTS))
 
 
 class Datasets(Protocol):
@@ -164,7 +172,7 @@ class SnapshotView:
 
     def actions(self, entities: Sequence[str]) -> pl.DataFrame:
         """Splits and dividends that stand. See `AsOfView.actions`."""
-        return self._ask(_ACTIONS, entities, _KINDS, ACTION_COLUMNS, {})
+        return self._ask(_ACTIONS, entities, ACTION_KINDS, ACTION_COLUMNS, {})
 
     def members(self, universe: str) -> list[str]:
         """Who is known to belong on the day of `asof` in New York, sorted."""
@@ -205,8 +213,8 @@ class SnapshotView:
                 answer = cursor.sql(query, params={"asof": self._asof, **extra}).pl()
             # DuckDB labels times with the machine's zone. The cast puts them back in UTC.
             answers.append(answer.cast(dict(columns)))
-        # Entity, field or kind, then the first day: DuckDB returns rows in any order.
-        order = [name for name in columns if name in ("entity_id", "field", "kind")]
+        # Names first, then the first day: DuckDB returns rows in any order.
+        order = [name for name in columns if name in ("entity_id", "field", "kind", "ingest_id")]
         order += [name for name in columns if name in ("valid_from", "ex_date")]
         return pl.concat(answers).sort(order)
 
