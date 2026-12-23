@@ -11,6 +11,7 @@ import pytest
 
 from pitstore.errors import NaiveTime, NotAList, SnapshotNotFound, UnknownField
 from pitstore.features import NoHistory, evaluate, materialize
+from pitstore.features.code import reading_hash
 from pitstore.model import FIELDS
 from pitstore.policies import to_utc
 from pitstore.query import SnapshotView
@@ -20,7 +21,7 @@ from pitstore.storage import open_storage
 from pitstore.store import PitStore
 from pitstore.synthetic import generate
 from tests.test_cli import pitstore
-from tests.test_storage_s3 import CONFIG, a_place, needs_server
+from tests.test_storage_s3 import BACKENDS, CONFIG, a_place, needs_server
 
 ASOF = "2018-06-29T22:00:00Z"
 
@@ -286,6 +287,37 @@ def test_stored_features_give_the_same_answer(
         assert found.schema == expected.schema
         assert repr(found.rows()) == repr(expected.rows())
     assert about == {"NOBODY"}  # the only one the snapshot has no value for
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_without_stored_features_the_code_is_not_read(
+    backend: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Hashing the code takes longer than many answers. Only the key of a stored value needs it."""
+    hashed: list[str] = []
+
+    def noting() -> str:
+        hashed.append("once")
+        return reading_hash()
+
+    monkeypatch.setattr(materialize, "reading_hash", noting)
+    ask: dict[str, Any] = {"entities": ["SYN000001"], "fields": ["ret_21d", "close"], "asof": ASOF}
+    with a_place(backend, tmp_path) as place:
+        config = CONFIG if backend == "s3" else None
+        storage = open_storage(str(place), config)
+        storage.append("synthetic", generate(7, 2, 2))
+        snapshot = storage.build()
+        pit = PitStore(str(place), config=config)
+        [right] = pit.features(**ask)["ret_21d"]
+        assert right is not None
+        assert hashed == []
+        # Someone else stores a value while this program is running.
+        planted = pa.table({"entity_id": ["SYN000001", "SYN000002"], "value": [99.0, 99.0]})
+        key = materialize.derived_key("ret_21d", snapshot, to_utc(ASOF))
+        storage.put_derived("ret_21d", key, planted)
+        hashed.clear()
+        assert pit.features(**ask)["ret_21d"].to_list() == [99.0]
+        assert hashed == ["once"]
 
 
 def test_who_uses_a_stored_feature_and_who_does_not(tmp_path: Path) -> None:

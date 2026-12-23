@@ -220,7 +220,7 @@ uv run pitstore materialize --root ./store --fields ret_21d,vol_63d --asof 2018-
 uv run python -m pitstore.bench --scale
 ```
 
-Medians of 10 runs, on the same machine and day. The command makes the store, needs about 6 GB of memory and deletes the store at the end. [More about it](docs/queries.md#with-1000-companies-over-25-years).
+Medians of 10 runs, on the same machine and day. The command makes the store, needs up to about 8 GB of memory and deletes the store at the end. [More about it](docs/queries.md#with-1000-companies-over-25-years).
 
 ## How it works
 
@@ -269,7 +269,7 @@ uv run pytest -q
 
 CI runs the same four on every pull request, with the tests on Linux x64, Linux ARM and macOS ARM, and the storage tests on an S3 server as well.
 
-`tests/core/test_readme.py` runs the commands on this page and compares what they print. `scripts/check_phase1.sh` clones the project into a temporary folder and runs everything the first release promises. `scripts/check_phase2.sh` does the same for S3, lineage, the web API and later builds, and needs Docker. `scripts/check_phase3.sh` does it for a large store and stored features, and needs about 6 GB of memory.
+`tests/core/test_readme.py` runs the commands on this page and compares what they print. `scripts/check_phase1.sh` clones the project into a temporary folder and runs everything the first release promises. `scripts/check_phase2.sh` does the same for S3, lineage, the web API and later builds, and needs Docker. `scripts/check_phase3.sh` does it for a large store and stored features, and needs about 7 GB of memory.
 
 [Changes](docs/changes.md) lists what is new in each version.
 

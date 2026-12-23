@@ -200,3 +200,5 @@ uv sync --frozen
 ```
 
 Check with `uv run python -c "import platform; print(platform.machine())"`, which should print `arm64`. A Mac with an Intel processor has no Rosetta, and pitstore starts there, but it isn't tested on one.
+
+**Containers.** On a Mac with Apple silicon, use a Linux image for ARM (`linux/arm64`). Docker Desktop can run an Intel image (`linux/amd64`) too, also under Rosetta, and pitstore starts in it. The fault hasn't been seen there: a test that makes and rereads Polars tables found all 595,200 tables unharmed in 36 container runs, while the same test on an Intel Python directly on macOS failed all 12 times. macOS was reclaiming memory during every run, and Linux too in half of them. That was Polars alone, on one Mac, and it doesn't prove that it can't happen.

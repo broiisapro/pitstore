@@ -6,11 +6,13 @@ from pathlib import Path
 
 import polars as pl
 import pyarrow.dataset as ds
+import pyarrow.fs as pafs
 
 from pitstore.errors import UnknownField
 from pitstore.features import evaluate, evaluate_history, history_names
 from pitstore.features.materialize import DerivedFiles, evaluate_stored
 from pitstore.interfaces import AsOfView, as_names
+from pitstore.layout import GROUPS
 from pitstore.model import FIELDS
 from pitstore.policies import new_york_day, to_utc
 from pitstore.query import Datasets, SnapshotView, connect
@@ -74,7 +76,7 @@ class PitStore:
             universe=universe,
             entities=entities,
             lookback=lookback,
-            store=self._storage,
+            store=self._storage if self._has_stored_features(view.snapshot_id) else None,
         )
 
     def history(
@@ -98,6 +100,15 @@ class PitStore:
         _check_stored(field)
         rows = self.view(asof, snapshot).history([entity], [field], first, last)
         return rows.select("entity_id", pl.col("valid_from").alias("day"), "value")
+
+    def _has_stored_features(self, snapshot: str) -> bool:
+        """Whether `materialize` ever stored anything here.
+
+        The key of a stored value takes much longer to make than this does. It's asked every
+        time, because another program can store the first one at any moment.
+        """
+        filesystem = self._files.dataset(snapshot, *GROUPS[0]).filesystem
+        return bool(filesystem.get_file_info("derived").type == pafs.FileType.Directory)
 
 
 def cross_section(
