@@ -21,11 +21,14 @@ The third line prints `verified`, and the last one a [report](#quality-report).
 | `snapshot list` | Lists the snapshots in alphabetical order | One id per line, with `newest` after the last one built |
 | `snapshot show` | Shows what a snapshot holds | A line with the totals, then the SHA-256, rows and path of every file |
 | `snapshot verify` | Reads every file and compares its SHA-256 | `verified`, or one line per problem |
+| `snapshot diff` | [Compares two snapshots](#what-changed) | The files and the rows per field that only one of them has |
 | `query` | Answers a [question](#questions) with what was known at a moment | The answer as CSV, unless `--out` names a file |
 | `repro` | Answers a [question in a file](#repeatable-runs) into a folder, the same way every time | Nothing |
+| `lineage` | Says what an [answer depended on](#where-an-answer-came-from) | The snapshot, features, stored fields, ingests and raw files |
+| `serve` | Runs the [web API](service.md) on this computer until you press Ctrl-C. `--port` is 8808 unless you say otherwise | Nothing; the address goes to standard error |
 | `qa` | Checks every row of a snapshot | The [report](#quality-report) |
 
-Every command needs `--root`, the folder of the store. `ingest` makes the folder if it isn't there. `show` and `verify` take `--id` with a snapshot id or its first 8 or more characters, and use the newest snapshot without it. `query`, `qa` and `repro` call the same option `--snapshot`, and `repro` always needs it.
+Every command needs `--root`, the folder of the store or [its place on S3](#a-store-on-s3). `ingest` makes the folder if it isn't there. `show` and `verify` take `--id` with a snapshot id or its first 8 or more characters, and use the newest snapshot without it. `query`, `lineage`, `qa` and `repro` call the same option `--snapshot`, and `repro` always needs it. `serve` needs the packages of the extra: `uv sync --extra serve`.
 
 Ingesting the same rows again changes nothing and prints the first id.
 
@@ -76,6 +79,49 @@ The question is a YAML file, like [`examples/momentum_query.yaml`](../examples/m
 | `lookback` | Optional. Leaves out values older than this many days |
 
 Any other key is refused, so a typing mistake can't change the question silently. In Python the same is `pitstore.repro.run(root, snapshot, Query.load(path))`.
+
+## Where an answer came from
+
+```bash
+uv run pitstore lineage --root ./store --snapshot 42404bc3 --query examples/momentum_query.yaml
+```
+
+```
+snapshot 42404bc3f87ebee66bed9082d0449935dbea214c1538f7ae3c20f3006ed49d1b
+
+features and what they read:
+  mkt_cap: close, shares_outstanding, split
+  ret_252d_skip21: close, dividend, split
+  vol_63d: close, dividend, split
+
+stored fields:
+  none
+
+ingests and their raw files:
+  000001-synthetic-082855ac (entities=200, seed=7, years=15)
+```
+
+The question is a file like the one for `repro`. An ingest from a real source is followed by its raw files with their SHA-256. [Queries](queries.md#lineage) says exactly what counts as used.
+
+## What changed
+
+```bash
+uv run pitstore snapshot diff 42404bc3 f30be43f --root ./store
+```
+
+This prints what the second snapshot has that the first hasn't, and the other way round: first the files, then the rows of each field. Without a second id it takes the newest snapshot. A row counts as a correction if it changes a value the first snapshot already has.
+
+## A store on S3
+
+```bash
+docker compose up -d --wait s3
+export AWS_ACCESS_KEY_ID=local-test-only AWS_SECRET_ACCESS_KEY=local-test-only
+uv run pitstore ingest synthetic --root s3://pitstore/store --config configs/s3.yaml
+uv run pitstore build --root s3://pitstore/store --config configs/s3.yaml
+docker compose down
+```
+
+The same ingests give the same snapshot id as in a folder. `--config` names a file with the address of the S3 server. `repro` and `serve` don't have this option yet; they take the address from `AWS_ENDPOINT_URL`, as every other command does too. On AWS itself neither is needed. [Storage](storage.md#on-s3) explains the file, the keys and what is weaker than in a folder.
 
 ## Examples
 

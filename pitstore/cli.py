@@ -29,8 +29,11 @@ from pitstore.ingest.tiingo import MissingKey
 from pitstore.interfaces import Source
 from pitstore.model import SOURCE_SCHEMA
 from pitstore.policies import to_utc
+from pitstore.query.lineage import lineage as find_lineage
 from pitstore.repro import FolderInUse, InvalidQuery, Query, UnknownFormat, to_csv, to_file
-from pitstore.storage import Store, open_storage
+from pitstore.service import DEFAULT_PORT
+from pitstore.service import serve as run_server
+from pitstore.storage import Store, diff, open_storage
 from pitstore.store import PitStore
 
 _WRONG_USAGE = (
@@ -79,21 +82,28 @@ app = typer.Typer(
     pretty_exceptions_enable=False,
 )
 ingest = typer.Typer(help="Add rows to a store.", no_args_is_help=True)
-snapshot = typer.Typer(help="List, show and verify snapshots.", no_args_is_help=True)
+snapshot = typer.Typer(help="List, show, verify and compare snapshots.", no_args_is_help=True)
 app.add_typer(ingest, name="ingest")
 app.add_typer(snapshot, name="snapshot")
 
-Root = Annotated[str, typer.Option(help="The folder of the store.")]
+Root = Annotated[str, typer.Option(help="The folder of the store, or s3://bucket/prefix.")]
+Config = Annotated[
+    Path | None,
+    typer.Option(
+        exists=True, dir_okay=False, help="Settings for a store on S3, such as configs/s3.yaml."
+    ),
+]
 _SNAPSHOT_HELP = "A snapshot id or its first 8 or more characters.  [default: newest]"
 SnapshotId = Annotated[str | None, typer.Option("--id", help=_SNAPSHOT_HELP)]
 Snapshot = Annotated[str | None, typer.Option("--snapshot", help=_SNAPSHOT_HELP)]
 
 
-def _open(root: str) -> Store:
+def _open(root: str, config: Path | None = None) -> Store:
     try:
-        return open_storage(root)
+        return open_storage(root, config)
     except ValueError as error:
-        raise typer.BadParameter(str(error), param_hint="--root") from error
+        hint = "--root" if config is None else "--root or --config"
+        raise typer.BadParameter(str(error), param_hint=hint) from error
 
 
 @ingest.command("synthetic")
@@ -102,9 +112,10 @@ def ingest_synthetic(
     seed: Annotated[int, typer.Option(help="Another seed gives another market.")] = 7,
     entities: Annotated[int, typer.Option(help="How many companies.")] = 200,
     years: Annotated[int, typer.Option(help="How many years, up to the end of 2019.")] = 15,
+    config: Config = None,
 ) -> None:
     """Add made-up market data and print the id of the ingest."""
-    storage = _open(root)
+    storage = _open(root, config)
     try:
         rows = synthetic.generate(seed, entities, years)
     except ValueError as error:
@@ -126,15 +137,17 @@ End = Annotated[str | None, typer.Option(help="The last day, such as 2024-04-05.
 
 
 @ingest.command("sec")
-def ingest_sec(root: Root, tickers: Tickers = None, universe: Universe = None) -> None:
+def ingest_sec(
+    root: Root, tickers: Tickers = None, universe: Universe = None, config: Config = None
+) -> None:
     """Add figures from company reports. Needs SEC_USER_AGENT."""
-    _ingest(root, "sec", tickers=tickers, universe=universe)
+    _ingest(root, config, "sec", tickers=tickers, universe=universe)
 
 
 @ingest.command("boc")
-def ingest_boc(root: Root, start: Start = None, end: End = None) -> None:
+def ingest_boc(root: Root, start: Start = None, end: End = None, config: Config = None) -> None:
     """Add the Bank of Canada's rates for US dollars."""
-    _ingest(root, "boc", start=start, end=end)
+    _ingest(root, config, "boc", start=start, end=end)
 
 
 @ingest.command("tiingo")
@@ -145,13 +158,23 @@ def ingest_tiingo(
     start: Start = None,
     end: End = None,
     cache: Annotated[str | None, typer.Option(help="The folder for Tiingo's answers.")] = None,
+    config: Config = None,
 ) -> None:
     """Add prices, splits and dividends. Needs TIINGO_API_KEY."""
-    _ingest(root, "tiingo", tickers=tickers, universe=universe, start=start, end=end, cache=cache)
+    _ingest(
+        root,
+        config,
+        "tiingo",
+        tickers=tickers,
+        universe=universe,
+        start=start,
+        end=end,
+        cache=cache,
+    )
 
 
-def _ingest(root: str, name: str, **options: str | None) -> None:
-    storage = _open(root)
+def _ingest(root: str, config: Path | None, name: str, **options: str | None) -> None:
+    storage = _open(root, config)
     _read_env_file(Path(".env"))
     given = {option: value for option, value in options.items() if value is not None}
     source = open_source(name, **given)
@@ -187,15 +210,15 @@ def _read_env_file(path: Path) -> None:
 
 
 @app.command()
-def build(root: Root) -> None:
+def build(root: Root, config: Config = None) -> None:
     """Make a snapshot of everything ingested so far and print its id, and nothing else."""
-    typer.echo(_open(root).build())
+    typer.echo(_open(root, config).build())
 
 
 @snapshot.command("list")
-def snapshot_list(root: Root) -> None:
+def snapshot_list(root: Root, config: Config = None) -> None:
     """Print the id of every snapshot, in alphabetical order."""
-    storage = _open(root)
+    storage = _open(root, config)
     known = storage.snapshots()
     if not known:
         typer.echo("there are no snapshots yet", err=True)
@@ -209,9 +232,9 @@ def snapshot_list(root: Root) -> None:
 
 
 @snapshot.command("show")
-def snapshot_show(root: Root, chosen: SnapshotId = None) -> None:
+def snapshot_show(root: Root, chosen: SnapshotId = None, config: Config = None) -> None:
     """Print every file of a snapshot with its SHA-256 and its number of rows."""
-    storage = _open(root)
+    storage = _open(root, config)
     manifest = storage.manifest(storage.resolve(chosen))
     rows = sum(entry.rows for entry in manifest.files)
     typer.echo(f"{manifest.snapshot_id}: {len(manifest.files)} files, {rows} rows")
@@ -220,9 +243,9 @@ def snapshot_show(root: Root, chosen: SnapshotId = None) -> None:
 
 
 @snapshot.command("verify")
-def snapshot_verify(root: Root, chosen: SnapshotId = None) -> None:
+def snapshot_verify(root: Root, chosen: SnapshotId = None, config: Config = None) -> None:
     """Read every file of a snapshot. Prints `verified`, or what's wrong and exits with 1."""
-    storage = _open(root)
+    storage = _open(root, config)
     problems = storage.verify(storage.resolve(chosen))
     for problem in problems:
         typer.echo(problem)
@@ -231,10 +254,23 @@ def snapshot_verify(root: Root, chosen: SnapshotId = None) -> None:
     typer.echo("verified")
 
 
+@snapshot.command("diff")
+def snapshot_diff(
+    root: Root,
+    old: Annotated[str, typer.Argument(help="A snapshot id or its first 8 or more characters.")],
+    new: Annotated[str | None, typer.Argument(help="Another one.  [default: newest]")] = None,
+    config: Config = None,
+) -> None:
+    """Print which files and rows one snapshot has and another hasn't."""
+    storage = _open(root, config)
+    for line in diff(storage, old, storage.resolve(new)).lines():
+        typer.echo(line)
+
+
 @app.command("qa")
-def quality(root: Root, chosen: Snapshot = None) -> None:
+def quality(root: Root, chosen: Snapshot = None, config: Config = None) -> None:
     """Report what a snapshot holds. Exits with 1 if a row was known too early."""
-    storage = _open(root)
+    storage = _open(root, config)
     report = qa.check(storage, storage.resolve(chosen))
     for line in report.lines():
         typer.echo(line)
@@ -258,6 +294,7 @@ def query(
     out: Annotated[
         str | None, typer.Option(help="A .parquet or .csv file.  [default: print as CSV]")
     ] = None,
+    config: Config = None,
 ) -> None:
     """Answer a question with what was known at a moment."""
     if (universe is None) == (entities is None):
@@ -268,8 +305,8 @@ def query(
         raise
     except ValueError as error:
         raise typer.BadParameter(str(error), param_hint="--asof") from error
-    _open(root)
-    store = PitStore(root)
+    _open(root, config)
+    store = PitStore(root, config=config)
     snapshot_id = store.resolve(chosen)
     result = store.features(
         fields=_names(fields, "--fields"),
@@ -286,21 +323,42 @@ def query(
     typer.echo(f"{result.height} rows from snapshot {snapshot_id}", err=True)
 
 
+Question = Annotated[
+    Path, typer.Option("--query", exists=True, dir_okay=False, help="A question in a YAML file.")
+]
+
+
+@app.command("lineage")
+def lineage(root: Root, question: Question, chosen: Snapshot = None, config: Config = None) -> None:
+    """Print the raw files and features an answer depends on."""
+    storage = _open(root, config)
+    for line in find_lineage(storage, chosen, Query.load(question)).lines():
+        typer.echo(line)
+
+
 @app.command("repro")
 def reproduce(
     root: Root,
     snapshot_id: Annotated[
         str, typer.Option("--snapshot", help="A snapshot id or its first 8 or more characters.")
     ],
-    question: Annotated[
-        Path,
-        typer.Option("--query", exists=True, dir_okay=False, help="A question in a YAML file."),
-    ],
+    question: Question,
     out: Annotated[Path, typer.Option(help="The folder for the result.")],
 ) -> None:
     """Answer a question from a file. The same snapshot always gives the same files."""
     _open(root)
     repro.save(repro.run(root, snapshot_id, Query.load(question)), out)
+
+
+@app.command("serve")
+def serve(
+    root: Root,
+    port: Annotated[int, typer.Option(min=1, max=65_535)] = DEFAULT_PORT,
+) -> None:
+    """Answer questions over HTTP, for programs on this computer only."""
+    _open(root).resolve(None)
+    typer.echo(f"serving on http://127.0.0.1:{port} until you press Ctrl-C", err=True)
+    run_server(root, port=port)
 
 
 def _names(text: str, option: str) -> list[str]:
