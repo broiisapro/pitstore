@@ -19,6 +19,8 @@ pit.history("SYN000017", "close_adj", "2018-01-02", "2018-06-29", asof="2018-06-
 - `snapshot` is an id or its first 8 or more characters. Left out, it's the newest build.
   `pit.resolve(snapshot)` gives the full id. Keep it with a result to get the same one later.
 - Unknown fields, universes and snapshots are errors, not empty answers.
+- A store on S3 opens as `PitStore("s3://bucket/prefix", config="configs/s3.yaml")` and gives the
+  same answers. [Storage](storage.md#on-s3) has the settings.
 
 ## A cross-section
 

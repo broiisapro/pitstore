@@ -27,9 +27,18 @@ class PitStore:
     `fx_usdcad` is both.
     """
 
-    def __init__(self, root: str | Path, *, threads: int | None = None) -> None:
-        """`threads` limits DuckDB, which otherwise uses every core. Answers don't change."""
-        self._storage = open_storage(str(root))
+    def __init__(
+        self,
+        root: str | Path,
+        *,
+        threads: int | None = None,
+        config: str | Path | None = None,
+    ) -> None:
+        """`root` is a folder, or `s3://bucket/prefix` with a settings file as `config`.
+
+        `threads` limits DuckDB, which otherwise uses every core. Answers don't change.
+        """
+        self._storage = open_storage(str(root), config)
         self._files = OpenFiles(self._storage)
         self._connection = connect(threads)
 
