@@ -39,6 +39,13 @@ cd pitstore
 uv sync --frozen
 ```
 
+On a Mac with Apple silicon, uv can pick a Python built for Intel if one is installed. That one runs under Rosetta, where Polars can lose data without an error, so pitstore [doesn't start](docs/cli.md#under-rosetta) there. This makes the environment again with the right one:
+
+```bash
+uv venv --clear --python cpython-3.12-macos-aarch64-none
+uv sync --frozen
+```
+
 Tests need no network and no keys. `.env.example` lists the settings that the SEC and Tiingo sources use. [Real data](docs/cli.md#real-data) shows how to use them.
 
 ## From Python

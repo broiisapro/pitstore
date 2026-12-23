@@ -2,9 +2,12 @@
 
 import hashlib
 import importlib.util
+import shutil
 import subprocess
 import sys
+import tempfile
 from datetime import date
+from difflib import unified_diff
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -51,6 +54,44 @@ def tree(folder: Path) -> dict[str, bytes]:
     return {path.name: path.read_bytes() for path in folder.iterdir()}
 
 
+def require_same(first: Path, second: Path) -> None:
+    """Fail with the lines that differ, and keep both folders: pytest deletes its own soon."""
+    one, other = tree(first), tree(second)
+    if one == other:
+        return
+    kept = Path(tempfile.mkdtemp(prefix="pitstore-differs-"))
+    lines = [f"two runs differ; both are kept in {kept}"]
+    for folder in (first, second):
+        shutil.copytree(folder, kept / folder.name)
+    for name in sorted({*one, *other}, key=lambda name: (name != "study.csv", name)):
+        before, after = (files.get(name, b"").decode().splitlines() for files in (one, other))
+        lines += unified_diff(
+            before, after, f"{first.name}/{name}", f"{second.name}/{name}", n=0, lineterm=""
+        )
+    pytest.fail("\n".join(lines))
+
+
+def test_a_difference_names_the_rows_and_keeps_both_folders(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    for name, companies in (("a", 40), ("b", 39)):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "study.csv").write_text(f"month,companies\nm1,40\nm2,{companies}\n")
+        (tmp_path / name / "extra.txt").write_text(f"{companies}\n")
+    require_same(tmp_path / "a", tmp_path / "a")
+    with pytest.raises(pytest.fail.Exception) as failure:
+        require_same(tmp_path / "a", tmp_path / "b")
+    message = str(failure.value)
+    assert "-m2,40\n+m2,39" in message
+    assert "m1,40" not in message
+    assert message.index("study.csv") < message.index("extra.txt")
+    (kept,) = tmp_path.glob("pitstore-differs-*")
+    assert str(kept) in message
+    assert tree(kept / "a") == tree(tmp_path / "a")
+    assert tree(kept / "b") == tree(tmp_path / "b")
+
+
 def test_twice_from_one_id_gives_the_same_files(store: tuple[Path, str], tmp_path: Path) -> None:
     root, snapshot = store
     command = [sys.executable, STUDY, "--root", root, "--snapshot", snapshot, "--out"]
@@ -63,9 +104,9 @@ def test_twice_from_one_id_gives_the_same_files(store: tuple[Path, str], tmp_pat
     ]  # fmt: skip
     printed = [run.communicate() for run in runs]
     assert [run.returncode for run in runs] == [0, 0], printed
+    require_same(tmp_path / "a", tmp_path / "b")
     assert printed[0][0] == printed[1][0]
     first = tree(tmp_path / "a")
-    assert first == tree(tmp_path / "b")
     assert sorted(first) == ["snapshot.txt", "study.csv", "summary.txt"]
     assert first["snapshot.txt"].decode() == f"{snapshot}\n"
     summary = first["summary.txt"].decode()
