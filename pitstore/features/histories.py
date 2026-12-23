@@ -29,6 +29,16 @@ class History(NamedTuple):
 HISTORIES: dict[str, History] = {}
 
 
+def history(name: str, inputs: Sequence[str]) -> Callable[[HistoryFunction], HistoryFunction]:
+    """Register the decorated function as the series of a name."""
+
+    def register(function: HistoryFunction) -> HistoryFunction:
+        HISTORIES[name] = History(tuple(inputs), function)
+        return function
+
+    return register
+
+
 def history_frame(sessions: Sequence[date], values: npt.ArrayLike) -> pl.DataFrame:
     """The shape a `HistoryFunction` returns. NaN and infinity become null."""
     frame = pl.DataFrame(

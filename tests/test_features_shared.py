@@ -161,7 +161,7 @@ def test_a_feature_cannot_use_what_only_its_neighbour_declared() -> None:
         return shared.close_adj
 
     def reads_book(shared: panel.Panel) -> panel.Matrix:
-        shared.latest("book_equity")
+        shared.reported("book_equity")
         return shared.raw("close")
 
     honest = panel.FORMULAS["dollar_volume_21d"]
