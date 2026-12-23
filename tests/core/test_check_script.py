@@ -32,13 +32,16 @@ case "$*" in
      then echo "snapshot ab: calculated 3, already there 0"; else echo "$AGAIN"; fi;;
   *"pitstore query"*) for last; do :; done
      if grep -q "pitstore materialize" "$CALLS"; then echo "$STORED"; else echo same; fi > "$last";;
+  *"import socket"*) echo 48888;;
   *"pitstore serve"*) echo "$$" > "$CALLS.server"; exec sleep 60;;
   *client_demo*) echo "Snapshot $SERVED";;
 esac
 """
 DOCKER = """#!/bin/sh
 echo "docker $* as $COMPOSE_PROJECT_NAME" >> "$CALLS"
-case "$*" in *"$BROKEN"*) echo "port is already allocated" >&2; exit 1;; esac
+case "$*" in *"$BROKEN"*) echo "no more space" >&2; exit 1;; esac
+# The system picks the port, if it's asked to.
+case "$*" in "compose port s3 8333") [ "$PITSTORE_S3_PORT" = 0 ] && echo 127.0.0.1:49999;; esac
 """
 CURL = "#!/bin/sh\n"
 PROGRAMS = {"git": GIT, "uv": UV, "docker": DOCKER, "curl": CURL}
@@ -93,6 +96,10 @@ def test_the_platform_parts_pass(tmp_path: Path) -> None:
     assert len(run.passed) == 14
     assert f"snapshot diff --root ./store {FIRST} {SECOND}" in run.calls
     assert f"lineage --root ./store --snapshot {SECOND}" in run.calls
+    # Ports of its own, so that servers which are running already don't matter.
+    assert "serve --root ./store --port 48888" in run.calls
+    assert "client_demo.py http://127.0.0.1:48888" in run.calls
+    assert "configs/s3.yaml" not in run.calls
     server = int((tmp_path / "calls.server").read_text())
     with pytest.raises(ProcessLookupError):
         os.kill(server, 0)
@@ -110,18 +117,19 @@ def test_the_last_parts_pass(tmp_path: Path) -> None:
     assert {path.name for path in tmp_path.iterdir()} == {"calls", *PROGRAMS}
 
 
-def test_only_its_own_server_is_taken_down(tmp_path: Path) -> None:
+def test_it_stops_if_its_own_server_does_not_start(tmp_path: Path) -> None:
     run = Run(tmp_path, PHASE2, BROKEN="compose up")
     assert run.result.returncode == 1
-    assert "port is already allocated" in run.result.stdout
+    assert "no more space" in run.result.stdout
+    assert ["docker compose up" in line for line in run.failed] == [True]
+    assert run.lines[-1] == "1 failed"
     docker = [line for line in run.calls.splitlines() if line.startswith("docker")]
     projects = {line.split(" as ")[1] for line in docker}
     assert "pitstore" not in projects
     assert "" not in projects
     assert any("compose down" in line for line in docker)
-    # The port may be taken by somebody else's server, which must not be written to.
+    # Another server may be there, which must not be written to.
     assert "s3://" not in run.calls
-    assert "SKIP" in run.result.stdout
 
 
 @pytest.mark.parametrize("script", [PHASE1, PHASE2, PHASE3])

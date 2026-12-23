@@ -18,7 +18,7 @@ SETTINGS = yaml.safe_load(config_file("s3.yaml").read_text())
 def test_the_settings_lead_to_the_server() -> None:
     assert SETTINGS == {"endpoint": "http://127.0.0.1:8333", "region": "us-east-1"}
     # Only this computer may reach it, because its credentials are public.
-    assert SERVER["ports"] == ["127.0.0.1:8333:8333"]
+    assert SERVER["ports"] == ["127.0.0.1:${PITSTORE_S3_PORT:-8333}:8333"]
 
 
 def test_the_image_can_not_change_unnoticed() -> None:
