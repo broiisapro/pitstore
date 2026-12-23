@@ -67,3 +67,14 @@ def test_actions_are_pinned_by_commit(path: Path) -> None:
 @pytest.mark.parametrize("path", WORKFLOWS, ids=lambda path: path.name)
 def test_workflows_only_read_by_default(path: Path) -> None:
     assert yaml.safe_load(path.read_text())["permissions"] == {"contents": "read"}
+
+
+def test_every_test_of_a_server_runs_on_one() -> None:
+    # Without a server they are skipped, and nothing turns red.
+    (run,) = [step["run"] for step in jobs()["s3"]["steps"] if "pytest" in step.get("run", "")]
+    ran = {path for word in run.split() if word.startswith("tests/") for path in ROOT.glob(word)}
+    needed = re.compile(r"\b(PITSTORE_TEST_S3|needs_server|a_place)\b")
+    others = set(ROOT.glob("tests/**/test_*.py")) - {Path(__file__)}
+    tests = {path for path in others if needed.search(path.read_text())}
+    assert len(tests) >= 3
+    assert sorted(tests - ran) == []
