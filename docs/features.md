@@ -64,6 +64,8 @@ evaluate(["ret_21d", "mkt_cap"], view, ["SYN000001", "SYN000002"])  # one row pe
 evaluate_history("ret_21d", view, "SYN000001", start, end)  # one row per session
 ```
 
+Ask for several features in one call if you need them. What they have in common is read from the store once and prices are adjusted once. The values are the same, to the last bit, as from one call for each.
+
 ### When a value is null
 
 - A price is missing on a session the feature needs. For `vol_63d` that's any of 64 sessions, and for `dollar_volume_21d` any of 21. An older price is never used in its place.

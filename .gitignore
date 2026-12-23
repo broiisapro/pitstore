@@ -23,6 +23,9 @@ build/
 /out/
 /run1/
 /run2/
+/result/
+/study/
+/answer.parquet
 *.duckdb
 *.duckdb.wal
 

@@ -6,18 +6,29 @@ from datetime import date
 import polars as pl
 
 from pitstore.features.histories import HISTORIES, NoHistory
+from pitstore.features.panel import FORMULAS, newest_values, recent
 from pitstore.interfaces import AsOfView, as_names
 from pitstore.registry import REGISTRY, DeclaredView
 
 
 def evaluate(names: Sequence[str], view: AsOfView, entities: Sequence[str]) -> pl.DataFrame:
-    """`entity_id` and one column for each feature: one row per different entity, sorted."""
+    """`entity_id` and one column for each feature: one row per different entity, sorted.
+
+    What several features need is read and adjusted once.
+    """
     wanted = as_names(entities)
     as_names(names)  # refuses a single string; the columns keep the order asked for
     features = [REGISTRY.get(name) for name in dict.fromkeys(names)]
+    formulas = [FORMULAS[one.name] for one in features if one.name in FORMULAS]
+    reads = recent(view, wanted, formulas) if formulas else None
     columns = [pl.Series("entity_id", wanted, pl.String())]
-    # Every feature returns the same entities in the same order; the registry checks it.
-    columns += [feature(view, wanted)["value"].alias(feature.name) for feature in features]
+    for one in features:
+        if reads is not None and one.name in FORMULAS:
+            values = newest_values(FORMULAS[one.name], reads, wanted)
+        else:
+            values = one(view, wanted)
+        # Both ways return the wanted entities in the same order.
+        columns.append(values["value"].alias(one.name))
     return pl.DataFrame(columns)
 
 
