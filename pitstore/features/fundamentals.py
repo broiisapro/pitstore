@@ -6,17 +6,15 @@ import polars as pl
 from pitstore.features.formulas import formula
 from pitstore.features.panel import Matrix, Panel
 
-_MARKET_CAP = ("close", "shares_outstanding", "split")
 
-
-@formula("mkt_cap", _MARKET_CAP)
+@formula("mkt_cap", ("close", "shares_outstanding", "split"))
 def mkt_cap(panel: Panel) -> Matrix:
     """Shares times price, in the same shares. Unknown unless it's above zero.
 
     A share count from before a split and a price from after it don't belong together, so the
     count is multiplied by every split between its date and the newest close.
     """
-    counts = panel.newest.join(panel.latest("shares_outstanding"), on="entity_id", how="left")
+    counts = panel.newest.join(panel.reported("shares_outstanding"), on="entity_id", how="left")
     ratios = (
         panel.splits.join(counts, on="entity_id", suffix="_shares")
         .filter(pl.col("ex_date") > pl.col("valid_from"), pl.col("ex_date") <= pl.col("newest"))
@@ -36,18 +34,19 @@ def mkt_cap(panel: Panel) -> Matrix:
     return np.where(caps > 0, caps, np.nan)
 
 
-@formula("book_to_market", (*_MARKET_CAP, "book_equity"))
+@formula("book_to_market", ("book_equity", "mkt_cap"))
 def book_to_market(panel: Panel) -> Matrix:
-    return _reported(panel, "book_equity") / mkt_cap(panel)
+    return _reported(panel, "book_equity") / panel.feature("mkt_cap")
 
 
-@formula("earnings_yield", (*_MARKET_CAP, "net_income_fy"))
+@formula("earnings_yield", ("net_income_fy", "mkt_cap"))
 def earnings_yield(panel: Panel) -> Matrix:
-    return _reported(panel, "net_income_fy") / mkt_cap(panel)
+    return _reported(panel, "net_income_fy") / panel.feature("mkt_cap")
 
 
 def _reported(panel: Panel, field: str) -> Matrix:
-    joined = panel.newest.join(panel.latest(field), on="entity_id", how="left")
+    entities = pl.DataFrame({"entity_id": panel.entities}, schema={"entity_id": pl.String()})
+    joined = entities.join(panel.reported(field), on="entity_id", how="left")
     return _column(joined.sort("entity_id")["value"])
 
 

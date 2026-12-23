@@ -7,7 +7,7 @@ import polars as pl
 
 from pitstore.corpactions import total_return_index
 from pitstore.features.formulas import formula
-from pitstore.features.histories import HISTORIES, History
+from pitstore.features.histories import history
 from pitstore.features.panel import Matrix, Panel
 from pitstore.interfaces import AsOfView
 
@@ -50,13 +50,11 @@ def dollar_volume_21d(panel: Panel) -> Matrix:
     return _sum(panel.raw("close") * panel.raw("volume"), 21) / 21
 
 
-def _tr_index(view: AsOfView, entity: str, start: date, end: date) -> pl.DataFrame:
+@history("tr_index", _ADJUSTED)
+def tr_index(view: AsOfView, entity: str, start: date, end: date) -> pl.DataFrame:
+    """Only a series: the value of one session means nothing without the first."""
     index = total_return_index(view, [entity], start, end)
     return index.select("session", pl.col("tr_index").alias("value"))
-
-
-HISTORIES["tr_index"] = History(_ADJUSTED, _tr_index)
-"""Only a history: the value of one session means nothing without the first."""
 
 
 def _change(prices: Matrix, new: int, old: int) -> Matrix:

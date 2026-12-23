@@ -20,18 +20,39 @@ from pitstore.calendars import TradingCalendar, trading_calendar
 from pitstore.corpactions import adjust, newest_sessions, session_grid, stored_closes
 from pitstore.errors import UndeclaredInput
 from pitstore.interfaces import AsOfView
-from pitstore.model import group_of
+from pitstore.model import FIELDS, group_of
 
 Matrix = npt.NDArray[np.float64]
 
 
 class Formula(NamedTuple):
-    """A feature that works on a panel. `back` is how many earlier sessions it needs."""
+    """A feature that works on a panel.
+
+    `inputs` are stored fields and other formulas. `back` is how many earlier sessions of them
+    it needs. With `series` it has a value for every session and not only for the newest.
+    """
 
     name: str
     inputs: tuple[str, ...]
     back: int
     function: Callable[["Panel"], Matrix]
+    series: bool = False
+
+    @property
+    def uses(self) -> tuple[str, ...]:
+        """The other formulas among its inputs, sorted. A stored field with the same name as a
+        feature is the field."""
+        return tuple(sorted(one for one in self.inputs if one not in FIELDS))
+
+    def needs(self) -> dict[str, int]:
+        """Every stored field it reads, itself or through another formula, and how many
+        sessions back."""
+        found: dict[str, int] = {}
+        for one in self.inputs:
+            below = FORMULAS[one].needs() if one in self.uses else {one: 0}
+            for field, back in below.items():
+                found[field] = max(found.get(field, 0), self.back + back)
+        return found
 
 
 FORMULAS: dict[str, Formula] = {}
@@ -54,14 +75,25 @@ class Reads:
     ) -> None:
         self._view = view
         self._spans = spans.sort("entity_id")
-        self._formulas = formulas
         self._calendar = calendar
         self._matrices: dict[str, Matrix] = {}
+        self._values: dict[tuple[str, int], Matrix] = {}
+        self._needs: dict[str, int] = {}
+        for formula in formulas:
+            for field, back in formula.needs().items():
+                self._needs[field] = max(self._needs.get(field, 0), back)
         self.entities: list[str] = self._spans["entity_id"].to_list()
         self.newest = self._spans.select("entity_id", "newest")
 
     def panel(self, formula: Formula) -> "Panel":
-        return Panel(self, formula)
+        return Panel(self, formula, self.wanted)
+
+    def value(self, formula: Formula, sessions: int) -> Matrix:
+        """A formula's result for the last `sessions` sessions, worked out once."""
+        key = (formula.name, sessions)
+        if key not in self._values:
+            self._values[key] = formula.function(Panel(self, formula, sessions))
+        return self._values[key]
 
     @cached_property
     def wanted(self) -> int:
@@ -93,9 +125,8 @@ class Reads:
 
     @cached_property
     def reports(self) -> pl.DataFrame:
-        """The newest value of every declared field that companies report, in one question."""
-        declared = {field for formula in self._formulas for field in formula.inputs}
-        reported = [field for field in declared if group_of(field).group == "fundamental"]
+        """The newest value of every needed field that companies report, in one question."""
+        reported = [field for field in self._needs if group_of(field).group == "fundamental"]
         return self._view.latest(self.entities, sorted(reported))
 
     @cached_property
@@ -117,7 +148,7 @@ class Reads:
 
     def _spans_for(self, field: str) -> pl.DataFrame:
         """`spans` with the `first` session that any formula needs this field for."""
-        back = max(formula.back for formula in self._formulas if field in formula.inputs)
+        back = self._needs[field]
         first = {day: self._calendar.back(day, back) for day in self._spans["start"].unique()}
         return self._spans.with_columns(
             pl.Series("first", [first[day] for day in self._spans["start"]], pl.Date())
@@ -130,12 +161,13 @@ class Reads:
 
 
 class Panel:
-    """What one formula may see: its declared inputs, and `back` sessions before the first
-    one that a value is wanted for."""
+    """What one formula may see: its declared inputs, for the last `wanted` sessions and `back`
+    sessions before them."""
 
-    def __init__(self, reads: Reads, formula: Formula) -> None:
+    def __init__(self, reads: Reads, formula: Formula, wanted: int) -> None:
         self._reads = reads
         self._formula = formula
+        self._width = wanted + formula.back
         self.entities = reads.entities
 
     @property
@@ -154,7 +186,12 @@ class Panel:
         self._require(field)
         return self._cut(self._reads.raw(field))
 
-    def latest(self, field: str) -> pl.DataFrame:
+    def feature(self, name: str) -> Matrix:
+        """The values of another feature, for as many sessions as there are here."""
+        self._require(name)
+        return self._reads.value(FORMULAS[name], self._width)
+
+    def reported(self, field: str) -> pl.DataFrame:
         """The newest report of a field: `entity_id`, `value` and `valid_from`."""
         self._require(field)
         rows = self._reads.reports.filter(pl.col("field") == field)
@@ -168,7 +205,7 @@ class Panel:
         return rows.select("entity_id", "value", "ex_date")
 
     def _cut(self, matrix: Matrix) -> Matrix:
-        return matrix[:, matrix.shape[1] - self._reads.wanted - self._formula.back :]
+        return matrix[:, matrix.shape[1] - self._width :]
 
     def _require(self, *fields: str) -> None:
         undeclared = sorted(set(fields) - set(self._formula.inputs))
@@ -189,7 +226,7 @@ def newest_values(formula: Formula, reads: Reads, entities: Sequence[str]) -> pl
     """A feature's result for all `entities`, also those without any known close."""
     if not reads.entities:
         return one_per_entity(entities, [], [])
-    return one_per_entity(entities, reads.entities, formula.function(reads.panel(formula))[:, -1])
+    return one_per_entity(entities, reads.entities, reads.value(formula, reads.wanted)[:, -1])
 
 
 def one_per_entity(

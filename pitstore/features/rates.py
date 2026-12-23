@@ -6,7 +6,7 @@ from datetime import date
 import polars as pl
 
 from pitstore.calendars import trading_calendar
-from pitstore.features.histories import HISTORIES, History
+from pitstore.features.histories import history
 from pitstore.features.panel import one_per_entity
 from pitstore.interfaces import AsOfView
 from pitstore.policies import new_york_day
@@ -23,7 +23,8 @@ def fx_usdcad(view: AsOfView, entities: Sequence[str]) -> pl.DataFrame:
     return one_per_entity(everyone, everyone, rate * len(everyone))
 
 
-def _series(view: AsOfView, entity: str, start: date, end: date) -> pl.DataFrame:
+@history("fx_usdcad", (_FIELD,))
+def fx_usdcad_series(view: AsOfView, entity: str, start: date, end: date) -> pl.DataFrame:
     """The newest rate on each session. Banks and exchanges have different holidays."""
     calendar = trading_calendar()
     sessions = calendar.between(start, min(end, new_york_day(view.asof)))
@@ -32,6 +33,3 @@ def _series(view: AsOfView, entity: str, start: date, end: date) -> pl.DataFrame
     return wanted.join_asof(
         rates.select("valid_from", "value"), left_on="session", right_on="valid_from"
     ).select("session", "value")
-
-
-HISTORIES["fx_usdcad"] = History((_FIELD,), _series)

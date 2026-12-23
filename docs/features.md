@@ -79,6 +79,26 @@ A series shows each session as it looks from the one moment of the view. A price
 
 `mkt_cap`, `book_to_market` and `earnings_yield` have none and raise `NoHistory`. Results for December are filed in February, so a series seen from March would put them next to January's prices, before anyone had them. For a backtest, ask `evaluate` once for each date. That's right for every feature, not only for these three.
 
+### Features that use features
+
+An input is a stored field or another feature. `book_to_market` and `earnings_yield` are made from `mkt_cap`, which is worked out once if several features need it. A feature can only use ones that were defined before it, so they can't go round in a circle. `pitstore.features.graph.in_order()` gives an order in which each feature comes after what it uses. It's always the same one.
+
+```python
+from pitstore.features.formulas import formula
+
+
+@formula("book_to_market", ("book_equity", "mkt_cap"))
+def book_to_market(panel): ...
+```
+
+### Code hash
+
+`pitstore.features.code.code_hash(name)` is a SHA-256 of all the code that can change a feature's value. It will decide whether a stored value may still be used (planned). It starts at the feature's function and follows every name into `pitstore/features/`, `corpactions/` and `calendars.py`, so a change to a helper changes the hash of the features that use it and of no other. Comments, docstrings and layout don't count.
+
+This works by reading the code, and code that hides its names is refused: `getattr`, `import *`, or a statement at the top level of a module that isn't an import, function, class or constant. A test also runs every feature and checks that no function ran which its hash leaves out.
+
+It doesn't cover the rest of pitstore, Polars, NumPy or `exchange_calendars`.
+
 ## Known limits
 
 - **All sessions are New York's.** The features have no way to tell that an entity is traded in Toronto.
