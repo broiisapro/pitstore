@@ -9,7 +9,7 @@ uv run pitstore serve --root ./store
 
 The server listens on `127.0.0.1`, port 8808. It can't be reached from another machine, and there is no setting for that: it has no accounts and no encryption. The store is chosen when it starts, and nothing in a request can name another one.
 
-It stops on Ctrl-C and on `kill`, after at most 5 more seconds for answers that are being sent. A port that is taken and a store without a snapshot are errors right at the start. `--port 9000` takes another port, and `--config` names the settings of a [store on S3](storage.md#on-s3). From Python it's `pitstore.service.serve('./store', port=9000)`.
+It stops on Ctrl-C and on `kill`, after at most 5 more seconds for answers that are being sent. A port that is taken and a store without a snapshot are errors right at the start; the address is printed only once the server can be reached. `--port 9000` takes another port, and `--config` names the settings of a [store on S3](storage.md#on-s3). From Python it's `pitstore.service.serve('./store', port=9000)`.
 
 ## From Python
 

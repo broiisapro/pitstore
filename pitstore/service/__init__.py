@@ -4,6 +4,7 @@
 packages of the extra `serve`.
 """
 
+from collections.abc import Callable
 from pathlib import Path
 
 from pitstore.errors import PitstoreError
@@ -19,12 +20,19 @@ class MissingPackages(PitstoreError, ImportError):
     """The packages of an extra aren't installed."""
 
 
-def serve(root: str | Path, *, port: int = DEFAULT_PORT, config: str | Path | None = None) -> None:
+def serve(
+    root: str | Path,
+    *,
+    port: int = DEFAULT_PORT,
+    config: str | Path | None = None,
+    when_ready: Callable[[str], object] | None = None,
+) -> None:
     """Answer questions about the store in `root` on this machine, until stopped.
 
     `config` names a file with the settings of a store on S3, as for `PitStore`.
     A port that is taken is a `ServiceError`, and a store that was never built is a
-    `SnapshotNotFound`, both right away.
+    `SnapshotNotFound`, both right away. `when_ready` is called with the address once
+    connections are accepted, so not in those cases.
     """
     try:
         from pitstore.service.server import run
@@ -35,4 +43,4 @@ def serve(root: str | Path, *, port: int = DEFAULT_PORT, config: str | Path | No
             "the web API needs more packages: run `uv sync --extra serve`,"
             " or install pitstore[serve]"
         ) from error
-    run(root, port, config)
+    run(root, port, config, when_ready)

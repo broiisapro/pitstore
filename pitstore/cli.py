@@ -381,8 +381,11 @@ def serve(
 ) -> None:
     """Answer questions over HTTP, for programs on this computer only."""
     _open(root, config).resolve(None)
-    typer.echo(f"serving on http://127.0.0.1:{port} until you press Ctrl-C", err=True)
-    run_server(root, port=port, config=config)
+
+    def say(address: str) -> None:
+        typer.echo(f"serving on {address} until you press Ctrl-C", err=True)
+
+    run_server(root, port=port, config=config, when_ready=say)
 
 
 def _moment(text: str) -> datetime:
