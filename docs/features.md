@@ -97,11 +97,11 @@ def book_to_market(panel): ...
 
 This works by reading the code, and code that hides its names is refused: `getattr`, `import *`, or a statement at the top level of a module that isn't an import, function, class or constant. A test also runs every feature and checks that no function ran which its hash leaves out.
 
-It doesn't cover the rest of pitstore, Polars, NumPy or `exchange_calendars`.
+It doesn't cover the rest of pitstore, Polars, NumPy or `exchange_calendars`. The key of a [stored value](#stored-features) does.
 
 ### Stored features
 
-`materialize` works features out for every entity in a snapshot and keeps the values in the store. `evaluate_stored` gives the same answer as `evaluate`, to the last bit, but reads what's stored and calculates only the rest.
+`materialize` works features out for every entity in a snapshot and keeps the values in the store. `evaluate_stored` gives the same answer as `evaluate`, to the last bit, but reads what's stored and calculates only the rest. `PitStore.features`, `pitstore query` and the web API do the same by themselves. `repro` and `lineage` always calculate.
 
 ```python
 from datetime import UTC, datetime
@@ -118,7 +118,7 @@ view = SnapshotView(store, store.resolve(None), datetime(2018, 6, 29, 22, tzinfo
 evaluate_stored(store, ["ret_21d", "mkt_cap"], view, ["SYN000001", "SYN000002"])
 ```
 
-A stored value is used only if all of this is the same: the snapshot, the moment to the microsecond, the feature's code hash, the versions of Polars, NumPy, `exchange_calendars` and pitstore, and the kind of machine. Otherwise it's calculated again. Old files are never used by mistake, but they stay in `derived/` until you delete them, which is safe while nobody uses the store.
+A stored value is used only if all of this is the same: the snapshot, the moment to the microsecond, the feature's code hash, the code that reads the store (`pitstore/query/`, `registry.py`, `storage/` and the modules they import, without `lineage.py`), the versions of DuckDB, PyArrow, Polars, NumPy, `exchange_calendars` and pitstore, and the kind of machine. Otherwise it's calculated again. Old files are never used by mistake, but they stay in `derived/` until you delete them, which is safe while nobody uses the store.
 
 - Asking with a `lookback` never uses stored values, because the answer is different.
 - A feature's value for one entity must not depend on which other entities were asked for. That's true for all ten. A rank among the entities asked for can't be stored.

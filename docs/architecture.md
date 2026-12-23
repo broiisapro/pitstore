@@ -85,6 +85,7 @@ A test computes this table from rows.
 <root>/ingests/<ingest_id>.json           source, settings, row counts, files
 <root>/snapshots/<snapshot_id>.json       the manifest
 <root>/LATEST                             id of the newest build
+<root>/derived/<feature>/<key>.parquet    stored features, which can be deleted
 ```
 
 The root is a folder, or a bucket and prefix on S3. Files are only ever added. A **snapshot** is a manifest: a sorted list of files with their SHA-256. The SHA-256 of the manifest is the snapshot's id, so the id stands for every byte below it.
@@ -104,6 +105,12 @@ Never replacing a file is weaker there. A folder refuses a name that's taken. Py
 ## Lineage
 
 `pitstore.query.lineage.lineage` says what an answer depended on. It asks the question again and notes which ingests decided something that was read, down to the raw files of each. A list written down with the result could be wrong; this one can be checked: without all other ingests the answer has to be the same, and the tests compare exactly that on random rows.
+
+## Stored features
+
+A feature can be worked out once for every entity and kept in `derived/`. That's safe only if an old value can never pass for a new one, so nothing is ever marked as out of date. Instead, the name of the file is a hash of everything the value depends on: the snapshot, the moment, the code of the feature and of all it uses, the code that reads the store, the versions of the libraries, and the kind of machine. If one of them changes, the name is another one and the value is calculated again.
+
+`derived/` isn't part of a snapshot, because everything in it can be worked out again. `repro` never reads it. [Features](features.md#stored-features) has the details and the limits.
 
 ## Over HTTP
 
@@ -139,7 +146,7 @@ flowchart LR
 | `query/` | [Values, histories, corporate actions and universes as of a moment](queries.md), and [lineage](queries.md#lineage) | built |
 | `store.py` | [`PitStore`, one class for every question](queries.md) | built |
 | `calendars.py`, `corpactions/` | [Sessions and adjusted prices](features.md) | built |
-| `features/` | [Ten features](features.md#the-ten-features) | built |
+| `features/` | [Ten features](features.md#the-ten-features), and [storing them](features.md#stored-features) | built |
 | `ingest/` | [Prices from Tiingo, reports from the SEC, USD/CAD from the Bank of Canada](ingestion.md) | built |
 | `cli.py`, `qa.py` | [Commands and the quality report](cli.md) | built |
 | `repro.py` | [Repeatable runs from a snapshot id](cli.md#repeatable-runs) | built |
@@ -154,6 +161,7 @@ flowchart LR
 | Plain Parquet and a manifest | A DuckDB file, Iceberg or DuckLake | Files that hash the same every time. Table formats add clock times and ids of their own |
 | A window query for one moment | An as-of join | The rule for ties is written out, and `known_at` can't be forgotten |
 | Adjusting when reading | Storing adjusted prices | Stored ones contain the future |
+| A hash of the code in the name of a stored value | Deleting stored values when something changes | Nobody has to remember it, and an old value can't be found |
 | Working lineage out when it's asked | Writing it down with each answer | It can be tested, and answers stay plain tables |
 | Arrow streams over HTTP | JSON | Types and nulls arrive as they were, and most languages can read them |
 

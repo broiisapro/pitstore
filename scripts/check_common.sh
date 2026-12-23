@@ -29,15 +29,22 @@ clean_up() { :; }
 trap 'clean_up; rm -rf "$work"' EXIT
 unset VIRTUAL_ENV
 failures=0
+kept="${TMPDIR:-/tmp}/$(basename "$work").failed.log"
 
-# Run one command line and report it. Its output is only shown when it fails.
+# Run one command line and report it. If it fails, the end of its output is shown and all of
+# it is kept in a file. The status is that of the command, for steps that mustn't run without it.
 check() {
-    if bash -c "$1" >"$work/log" 2>&1; then
+    if bash -c "$1" >"$work/log" 2>"$work/errors"; then
         echo "PASS  $1"
     else
         echo "FAIL  $1"
-        tail -n 5 "$work/log" | sed 's/^/        /'
+        cat "$work/log" "$work/errors" | tail -n 5 | sed 's/^/        /'
         failures=$((failures + 1))
+        {
+            echo "\$ $1"
+            cat "$work/log" "$work/errors"
+        } >>"$kept"
+        return 1
     fi
 }
 
@@ -47,8 +54,8 @@ clone_and_sync() {
     check "uv sync --frozen"
 }
 
-# The id that the `build` just checked has printed. If it failed there is none, and what
-# needs the id fails too.
+# The id that the `build` just checked has printed, without its warnings. If it failed
+# there is none, and what needs the id fails too.
 snapshot_id() {
     head -n 1 "$work/log" | grep -E '^[0-9a-f]{64}$' || echo no-snapshot
 }
@@ -56,6 +63,7 @@ snapshot_id() {
 finish() {
     echo
     if [ "$failures" -gt 0 ]; then
+        echo "all of it is in $kept"
         echo "$failures failed"
         exit 1
     fi

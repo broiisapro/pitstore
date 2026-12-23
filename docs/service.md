@@ -63,15 +63,19 @@ An Arrow stream ends with the eight bytes `FF FF FF FF 00 00 00 00`. Some reader
 
 One question can ask for 10,000 different entities, 100 different fields and 40,000 days at most. A universe with more members than that is refused too.
 
-A cross-section is worked out for 500 entities at a time, and each part becomes a batch of the stream. What's longer than 1 MB waits in a temporary file until all parts are there. So the memory needed depends on the parts and not on the whole answer. Measured with made-up numbers in place of a store, to see the server alone, and with higher limits than usual:
+A cross-section is worked out for 500 entities at a time, and each part becomes a batch of the stream. What's longer than 1 MB waits in a temporary file until all parts are there. So the memory needed depends on the parts and not on the whole answer. This is measured with random numbers in place of a store, to see the server alone. The longest answer that the usual limits allow is the 8 MB one; for the others they were raised:
 
 | Answer | Memory of the server, at most |
 |---|---|
-| none yet | 162 MB |
-| 7 MB | 178 MB |
-| 65 MB | 182 MB |
-| 260 MB | 195 MB |
+| none yet | 184 MB |
+| 8 MB | 192 MB |
+| 66 MB | 196 MB |
+| 265 MB | 196 MB |
 
-This was on 22 December 2026 on an Apple M5, sampled 50 times a second at most. A series of one entity is worked out at once, because even 100 years of days are only about 1 MB.
+```bash
+uv run python scripts/measure_server_memory.py
+```
+
+This was on 22 December 2026 on an Apple M5. Of two runs it's the one that needed more; the other ended at 190 MB. A series of one entity is worked out at once, because even 100 years of days are only about 1 MB.
 
 The whole answer is worked out before it starts, so a wrong question always gets a refusal, and trouble inside a 500.

@@ -3,6 +3,9 @@
 #   docker compose up -d --wait s3
 #   docker compose down
 #
+# PITSTORE_S3_PORT takes another port. With 0 the system picks a free one, and
+# `docker compose port s3 8333` says which.
+#
 # Everything in it is gone after `down`. The credentials protect nothing: they're public,
 # and the port is only open to this computer. Never use them anywhere else.
 name: pitstore
@@ -16,7 +19,7 @@ services:
       AWS_ACCESS_KEY_ID: local-test-only
       AWS_SECRET_ACCESS_KEY: local-test-only
       S3_BUCKET: pitstore
-    ports: ["127.0.0.1:8333:8333"]
+    ports: ["127.0.0.1:${PITSTORE_S3_PORT:-8333}:8333"]
     tmpfs: [/data]
     healthcheck:
       test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:8333/healthz"]
