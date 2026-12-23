@@ -174,14 +174,18 @@ def test_mistakes_are_refused(tmp_path: Path) -> None:
 def test_the_answer_is_the_same_without_every_other_ingest() -> None:
     seen: Counter[str] = Counter()
     names = ("close", "book_equity", "split", "dividend", "close_adj", "ret_1d")
-    fields = st.lists(st.sampled_from(names), min_size=2, unique=True).map(tuple)
+    some_fields = st.lists(st.sampled_from(names), min_size=2, unique=True).map(tuple)
+    # An empty store has no ingest to take away, and a small question seldom needs them all.
+    not_empty = questions().filter(lambda question: question[0].num_rows > 0)
+    fields = st.one_of(st.just(names), some_fields)
+    everyone = {"entities": ENTITIES}
     whose = st.sampled_from(
-        [{"universe": "synth_all"}, {"entities": ENTITIES[:2]}, {"entities": ENTITIES}]
+        [{"universe": "synth_all"}, {"entities": ENTITIES[:2]}, everyone, everyone]
     )
     lookbacks = st.one_of(st.none(), st.integers(0, 40))
 
     @settings(max_examples=250, deadline=None)
-    @given(questions(), fields, whose, lookbacks)
+    @given(not_empty, fields, whose, lookbacks)
     def compare(
         question: tuple[pa.Table, datetime],
         fields: tuple[str, ...],
