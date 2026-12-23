@@ -116,10 +116,12 @@ The question is a file like the one for `repro`. An ingest from a real source is
 ## What changed
 
 ```bash
-uv run pitstore snapshot diff 42404bc3 f30be43f --root ./store
+uv run pitstore ingest synthetic --seed 8 --entities 20 --years 15 --root ./store
+uv run pitstore build --root ./store
+uv run pitstore snapshot diff 42404bc3 2bbfebbd --root ./store
 ```
 
-This prints what the second snapshot has that the first hasn't, and the other way round: first the files, then the rows of each field. Without a second id it takes the newest snapshot. A row counts as a correction if it changes a value the first snapshot already has.
+Here `42404bc3` is the snapshot from the top of this page and `2bbfebbd` the one that `build` has just printed. The last line prints what the second snapshot has that the first hasn't, and the other way round: first the files, then the rows of each field. Without a second id it takes the newest snapshot. A row counts as a correction if it changes a value the first snapshot already has.
 
 ## A store on S3
 
