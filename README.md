@@ -1,12 +1,33 @@
 # pitstore
 
-A point-in-time data store for quant research. Every row carries two clocks: the period it describes and the moment it became known. A question asked "as of" a moment in the past is answered only with what was known then, so a backtest can't see the future by accident.
+pitstore stores every research datum with two clocks (the time it describes and the time it became known) and answers every query as of a moment in history: prices adjusted only for splits known by then, fundamentals only from filings accepted by then, universes only with members known by then. Builds are content-hashed snapshots, so any study can be rerun bit-for-bit. Lookahead isn't a code-review comment here; it's a failing test.
 
-**Status:** early. You can fill a store, build a snapshot and ask what was known at a moment, from Python or a terminal. Repeatable runs and worked examples are next. The [parts list](docs/architecture.md#parts) says what's built.
+## The lookahead trap
 
-- [Architecture](docs/architecture.md): the two clocks, the as-of rule, adjusted prices and the file format
-- [Storage](docs/storage.md), [queries](docs/queries.md), [features](docs/features.md), [ingestion](docs/ingestion.md), [command line](docs/cli.md)
-- [Synthetic data](docs/synthetic.md): seeded market data full of traps
+A backtest usually reads prices that were adjusted later and company figures that were corrected later. Here is the same question answered that way, by pitstore, and by hand:
+
+```bash
+uv run python examples/lookahead_trap_demo.py
+```
+
+```text
+What was known about ACME on 2018-06-04 at 23:00 UTC?
+
+                                   usual way  pitstore   by hand
+close of 4 June, adjusted              50.00    100.00    100.00  <- the usual way saw the future
+net income of 2017, in millions        80.00    120.00    120.00  <- the usual way saw the future
+
+What was known about ACME on 2018-08-31 at 23:00 UTC?
+
+                                   usual way  pitstore   by hand
+close of 4 June, adjusted              50.00     50.00     50.00
+net income of 2017, in millions        80.00     80.00     80.00
+
+The split was announced on 5 June and the income restated on 10 August. A backtest
+that used either on 4 June traded on news from the future.
+
+pitstore matches every value worked out by hand.
+```
 
 ## Install
 
@@ -20,6 +41,140 @@ uv sync --frozen
 
 Tests need no network and no keys. `.env.example` lists the settings that the SEC and Tiingo sources use. [Real data](docs/cli.md#real-data) shows how to use them.
 
+## From Python
+
+First fill a store with made-up market data and build a snapshot. It prints the id of the ingest and the id of the snapshot:
+
+```bash
+uv run pitstore ingest synthetic --seed 7 --entities 200 --years 15 --root ./store
+uv run pitstore build --root ./store
+```
+
+```text
+000001-synthetic-082855ac
+42404bc3f87ebee66bed9082d0449935dbea214c1538f7ae3c20f3006ed49d1b
+```
+
+Then ask it:
+
+```python
+from datetime import date
+from pitstore.store import PitStore
+
+pit = PitStore("store")
+evening, years_later = "2013-08-13T22:00:00Z", "2018-06-29T22:00:00Z"
+fields = ["close_adj", "ret_21d", "book_to_market"]
+print(pit.features(universe="synth_all", fields=fields, asof=years_later).head(3))
+for asof in (evening, years_later):
+    print(pit.history("SYN000009", "close_adj", date(2013, 8, 12), date(2013, 8, 13), asof=asof))
+```
+
+```text
+shape: (3, 4)
+┌───────────┬───────────┬───────────┬────────────────┐
+│ entity_id ┆ close_adj ┆ ret_21d   ┆ book_to_market │
+│ ---       ┆ ---       ┆ ---       ┆ ---            │
+│ str       ┆ f64       ┆ f64       ┆ f64            │
+╞═══════════╪═══════════╪═══════════╪════════════════╡
+│ SYN000001 ┆ 283.96    ┆ 0.062486  ┆ 0.151967       │
+│ SYN000002 ┆ 198.73    ┆ 0.138919  ┆ 0.122577       │
+│ SYN000004 ┆ 25.34     ┆ -0.085529 ┆ 2.743564       │
+└───────────┴───────────┴───────────┴────────────────┘
+shape: (2, 3)
+┌───────────┬────────────┬────────┐
+│ entity_id ┆ day        ┆ value  │
+│ ---       ┆ ---        ┆ ---    │
+│ str       ┆ date       ┆ f64    │
+╞═══════════╪════════════╪════════╡
+│ SYN000009 ┆ 2013-08-12 ┆ 430.66 │
+│ SYN000009 ┆ 2013-08-13 ┆ 431.39 │
+└───────────┴────────────┴────────┘
+shape: (2, 3)
+┌───────────┬────────────┬────────────┐
+│ entity_id ┆ day        ┆ value      │
+│ ---       ┆ ---        ┆ ---        │
+│ str       ┆ date       ┆ f64        │
+╞═══════════╪════════════╪════════════╡
+│ SYN000009 ┆ 2013-08-12 ┆ 143.553333 │
+│ SYN000009 ┆ 2013-08-13 ┆ 143.796667 │
+└───────────┴────────────┴────────────┘
+```
+
+The last two tables are the same two days. SYN000009 split three for one the next day. Whoever asks later gets the old prices divided by 3; whoever asked that evening couldn't. [Queries](docs/queries.md) and [features](docs/features.md) have the rest, and the [command line](docs/cli.md) asks the same questions from a terminal.
+
+## Runs you can repeat
+
+A question in a file and a snapshot id always give the same files. Here more data arrives between two runs, and the result doesn't change:
+
+```bash
+ask() { uv run pitstore repro --root ./store --snapshot 42404bc3 --query examples/momentum_query.yaml --out "$1"; }
+ask run1
+uv run pitstore ingest synthetic --seed 8 --entities 20 --years 15 --root ./store
+uv run pitstore build --root ./store
+ask run2
+diff -r run1 run2 && echo "run1 and run2 are identical"
+```
+
+```text
+000002-synthetic-c239a606
+2bbfebbd9443a607d514f098b3f052b8f1615ada4f2164089e28ed48c84653d1
+run1 and run2 are identical
+```
+
+`examples/momentum_study.py` is a whole study done this way.
+
+## Speed
+
+| Question | First, ms | Median, ms | Worst, ms | Target |
+|---|---|---|---|---|
+| 10 features of 500 entities at one moment | 352 | 256 | 490 | below 300: met |
+| 8 stored fields of 500 entities at one moment | 129 | 85 | 130 | none |
+| `close_adj` of one entity, 5031 days | 145 | 56 | 77 | below 100: met |
+| `close` of one entity, 5031 days | 32 | 23 | 37 | none |
+
+```bash
+uv run pitstore ingest synthetic --root speed --seed 7 --entities 550 --years 20
+uv run pitstore build --root speed
+uv run python -m pitstore.bench speed
+```
+
+Measured on 22 December 2026 on an Apple M5 with 10 cores and 32 GB, while other programs kept it busy. The store has 5.6 million rows. [How it was measured](docs/queries.md#speed).
+
+## How it works
+
+```mermaid
+flowchart LR
+    synthetic[Synthetic data] --> append
+    sources[SEC, Bank of Canada, Tiingo] --> append
+    append[Append new files] --> build[Build a snapshot]
+    build --> view[As-of view: one snapshot, one moment]
+    view --> features[Features]
+    features --> results[Results, sorted and rounded]
+```
+
+Rows are only ever added. A correction is a new row with a later `known_at`, and the old one stays, because it's what people believed until then. Prices are stored as they were traded and adjusted when they're read. [Architecture](docs/architecture.md) explains the two clocks, the rule for ties and why it's built this way. [Storage](docs/storage.md) covers the files, [ingestion](docs/ingestion.md) the sources and [synthetic data](docs/synthetic.md) the made-up market with its traps.
+
+## Known limits
+
+- **When something became known is often a rule and not a fact.** Old prices downloaded today get the time at which they would have been published. If the provider corrected one since, the correction looks as if it had always been there.
+- **The list of real companies has survivorship bias.** It holds companies that are large in December 2026, so it can't show whether a strategy would have worked. Only the synthetic universe has companies that leave.
+- **The SEC and Tiingo sources haven't been run against the live services yet,** only against recorded or invented answers. The Bank of Canada source has.
+- **Splits and dividends from Tiingo are known from the ex-date on,** because it gives no announcement dates.
+- **Daily data in US and Canadian dollars only,** and every session is New York's.
+- **Made-up data proves nothing about markets.** It's there to test the rules.
+
+## Data licences
+
+The code is under the MIT licence. The data isn't part of it:
+
+| Source | What its terms say | In this repository |
+|---|---|---|
+| [SEC](https://www.sec.gov/about/privacy-information) | May be copied and passed on, naming the SEC as the source. At most 10 requests a second | A few recorded answers, for tests |
+| [Bank of Canada](https://www.bankofcanada.ca/terms/) | May be copied and passed on, naming the bank as the source and saying what was changed | One recorded answer, unchanged, for tests |
+| [Tiingo](https://www.tiingo.com) | Needs your own key, and its data may not be shared | Nothing. The test file is invented |
+
+Terms change, so read them before you share a store with real data in it.
+
 ## Checks
 
 ```bash
@@ -31,7 +186,7 @@ uv run pytest -q
 
 CI runs the same four on every pull request, with the tests on Linux x64, Linux ARM and macOS ARM.
 
-`scripts/check_phase1.sh` clones the project into a temporary folder and runs everything the first release promises. Two steps still fail, because repeatable runs and the lookahead example don't exist yet.
+`tests/core/test_readme.py` runs the commands on this page and compares what they print. `scripts/check_phase1.sh` clones the project into a temporary folder and runs everything the first release promises.
 
 ## Licence
 

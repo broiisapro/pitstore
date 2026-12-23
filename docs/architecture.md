@@ -2,8 +2,6 @@
 
 pitstore answers one kind of question: what did we know at a given moment? Everything here follows from keeping that answer right, and from being able to give the same answer again later.
 
-Some parts aren't built yet. They're marked as planned.
-
 ## Two clocks
 
 Every value in the store has the same shape, whether it's a price, a split, a company's income or the membership of a universe:
@@ -124,8 +122,8 @@ flowchart LR
 | `features/` | [Ten features](features.md#the-ten-features) | built |
 | `ingest/` | [Prices from Tiingo, reports from the SEC, USD/CAD from the Bank of Canada](ingestion.md) | built |
 | `cli.py`, `qa.py` | [Commands and the quality report](cli.md) | built |
-| `repro.py` | Rounding and saving results | built |
-| `repro.py` | Repeatable runs from a snapshot id | planned |
+| `repro.py` | [Repeatable runs from a snapshot id](cli.md#repeatable-runs) | built |
+| `bench.py` | [Measuring the speed](queries.md#speed) | built |
 
 ## Why it's built this way
 
