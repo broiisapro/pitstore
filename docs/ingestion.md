@@ -4,9 +4,9 @@ Sources in `pitstore/ingest/` turn what a provider sends into rows with both clo
 
 | Source | What it gives | State |
 |---|---|---|
-| Bank of Canada | `fx_usdcad` | built |
-| SEC | Shares outstanding, book equity, net income | built |
-| Tiingo | Raw prices and volume, splits, dividends | built |
+| Bank of Canada | `fx_usdcad` | ran live |
+| SEC | Shares outstanding, book equity, net income | ran live |
+| Tiingo | Raw prices and volume, splits, dividends | tested on invented answers only |
 
 Every source has the same three parts, described by `pitstore.interfaces.Source`: a `name`, `fetch()` for the rows and `raw()` for the files exactly as they were sent. Nothing is downloaded until one of them is called.
 
@@ -30,7 +30,7 @@ Without `tickers`, the SEC and Tiingo sources read every company in `configs/uni
 
 ## Bank of Canada
 
-`pitstore.ingest.boc.BankOfCanada` reads the series [`FXUSDCAD`](https://www.bankofcanada.ca/valet/observations/FXUSDCAD/json): Canadian dollars per US dollar, one average rate per business day since January 2017. It needs no key.
+`pitstore.ingest.boc.BankOfCanada` reads the series [`FXUSDCAD`](https://www.bankofcanada.ca/valet/observations/FXUSDCAD/json): Canadian dollars per US dollar, one average rate per business day since January 2017. It needs no key. The whole series was read from the live service on 22 December 2026 at commit `2dc9800`.
 
 ```python
 from datetime import date
@@ -49,7 +49,7 @@ boc.days_without_rate  # (date(2024, 3, 29),), which was Good Friday
 
 ## SEC
 
-`pitstore.ingest.sec.SecFundamentals` reads the SEC's company facts for a list of companies, given as ticker and 10-digit SEC number. It has only been run on recorded answers so far, not against the live service.
+`pitstore.ingest.sec.SecFundamentals` reads the SEC's company facts for a list of companies, given as ticker and 10-digit SEC number. It ran against the live service on 22 December 2026 at commit `2dc9800`, for AAPL, MSFT and JNJ. Everything else was tested on recorded answers.
 
 ```python
 from pitstore.ingest.sec import SecFundamentals
