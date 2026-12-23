@@ -78,17 +78,19 @@ class Query:
         return yaml.safe_dump(given, sort_keys=False)
 
 
-def run(root: str, snapshot: str, query: Query) -> dict[str, bytes]:
+def run(
+    root: str, snapshot: str, query: Query, *, config: str | Path | None = None
+) -> dict[str, bytes]:
     """Answer a question from a snapshot, as files by name.
 
     `result.csv` has one row per moment and entity, `query.yaml` the question and
     `snapshot.txt` the full id. Raises `DamagedStore` unless every file of the snapshot is
-    what it was when it was built.
+    what it was when it was built. `config` is a file with settings for a store on S3.
     """
-    storage = open_storage(root)
+    storage = open_storage(root, config)
     snapshot = storage.resolve(snapshot)
     require_intact(storage, snapshot)
-    store = PitStore(root)
+    store = PitStore(root, config=config)
     # Calculated each time: stored features aren't part of the snapshot that was just checked.
     answers = [
         cross_section(

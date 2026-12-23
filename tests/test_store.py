@@ -19,6 +19,7 @@ from pitstore.repro import Query, run
 from pitstore.storage import open_storage
 from pitstore.store import PitStore
 from pitstore.synthetic import generate
+from tests.test_cli import pitstore
 from tests.test_storage_s3 import CONFIG, a_place, needs_server
 
 ASOF = "2018-06-29T22:00:00Z"
@@ -304,6 +305,38 @@ def test_who_uses_a_stored_feature_and_who_does_not(tmp_path: Path) -> None:
     assert pit.features(**ask, asof=ASOF, lookback=30)["ret_21d"].to_list() == [right]
     files = run(str(tmp_path), snapshot, Query(**ask, asof=(moment,)))
     assert f",{right:.10g}" in files["result.csv"].decode()
+
+
+@needs_server
+def test_commands_say_the_same_on_s3(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    question = "universe: synth_all\nfields: [ret_21d]\nasof: 2018-06-29T22:00:00Z\n"
+    config = Path(__file__).parents[1] / (CONFIG or "")
+    with a_place("s3", tmp_path) as place:
+        monkeypatch.chdir(tmp_path)
+        Path("query.yaml").write_text(question)
+        places = {"s3": f"--root {place} --config {config}", "folder": "--root ./store"}
+
+        def same(command: str) -> str:
+            on_s3, in_folder = (
+                pitstore(f"{command.replace('OUT', name)} {where}")
+                for name, where in places.items()
+            )
+            assert (on_s3.exit_code, on_s3.stdout) == (0, in_folder.stdout), on_s3.stderr
+            return on_s3.stdout.strip()
+
+        assert same("pitstore ingest synthetic --seed 7 --entities 2 --years 2")
+        built = same("pitstore build")
+        assert same("pitstore snapshot list")
+        assert same("pitstore snapshot show")
+        assert same("pitstore snapshot verify") == "verified"
+        assert same(f"pitstore snapshot diff {built}")
+        assert same("pitstore qa")
+        assert same("pitstore lineage --query query.yaml")
+        ask = "--universe synth_all --fields close_adj,ret_21d --asof 2018-06-29T22:00:00Z"
+        assert same(f"pitstore query {ask}")
+        same(f"pitstore repro --snapshot {built} --query query.yaml --out OUT")
+        for name in ("result.csv", "query.yaml", "snapshot.txt"):
+            assert Path("s3", name).read_bytes() == Path("folder", name).read_bytes()
 
 
 def test_mistakes_are_named(pit: PitStore, tmp_path: Path) -> None:
