@@ -1,0 +1,4 @@
+# The local S3 server of `compose.yaml`. For another one, copy this file and change it.
+# Credentials never go in here. They come from AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY.
+endpoint: http://127.0.0.1:8333
+region: us-east-1
