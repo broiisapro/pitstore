@@ -100,7 +100,7 @@ shape: (2, 3)
 └───────────┴────────────┴────────────┘
 ```
 
-The last two tables are the same two days. SYN000009 split three for one the next day. Whoever asks later gets the old prices divided by 3; whoever asked that evening couldn't. [Queries](docs/queries.md) and [features](docs/features.md) have the rest, and the [command line](docs/cli.md) asks the same questions from a terminal.
+The last two tables are the same two days. SYN000009 split three for one the next day. Whoever asks later gets the old prices divided by 3; whoever asked that evening couldn't. [Queries](docs/queries.md) and [features](docs/features.md) have the rest, and the [command line](docs/cli.md) asks the same questions from a terminal. Programs in other languages can ask over HTTP, through a [web API](docs/service.md) for your own machine.
 
 ## Runs you can repeat
 
@@ -158,7 +158,7 @@ Rows are only ever added. A correction is a new row with a later `known_at`, and
 
 - **When something became known is often a rule and not a fact.** Old prices downloaded today get the time at which they would have been published. If the provider corrected one since, the correction looks as if it had always been there.
 - **The list of real companies has survivorship bias.** It holds companies that are large in December 2026, so it can't show whether a strategy would have worked. Only the synthetic universe has companies that leave.
-- **The SEC and Tiingo sources haven't been run against the live services yet,** only against recorded or invented answers. The Bank of Canada source has.
+- **The Tiingo source hasn't been run against the live service yet,** only against invented answers. The SEC source has for three companies, and the Bank of Canada source for its whole series, both on 22 December 2026 at commit `2dc9800`.
 - **Splits and dividends from Tiingo are known from the ex-date on,** because it gives no announcement dates.
 - **Daily data in US and Canadian dollars only,** and every session is New York's.
 - **Made-up data proves nothing about markets.** It's there to test the rules.
