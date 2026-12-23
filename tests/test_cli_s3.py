@@ -1,15 +1,13 @@
-"""`--config`: every command on a store that isn't on this computer."""
+"""`--config`: the settings of a store on S3. `test_store.py` has the test with a real server."""
 
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
-from tests.test_cli import INGEST, pitstore
-from tests.test_storage_s3 import CONFIG, Place, a_place, needs_server
+from tests.test_cli import pitstore
 
 QUERY = "--universe synth_all --fields close_adj,ret_21d --asof 2018-06-29T22:00:00Z"
-COMMANDS = {
+EVERY = {  # but `serve`
     "build": "pitstore build",
     "list": "pitstore snapshot list",
     "show": "pitstore snapshot show",
@@ -18,6 +16,11 @@ COMMANDS = {
     "qa": "pitstore qa",
     "query": f"pitstore query {QUERY}",
     "lineage": "pitstore lineage --query query.yaml",
+    "repro": "pitstore repro --snapshot {id} --query query.yaml --out result",
+    "ingest synthetic": "pitstore ingest synthetic",
+    "ingest boc": "pitstore ingest boc",
+    "ingest sec": "pitstore ingest sec",
+    "ingest tiingo": "pitstore ingest tiingo",
 }
 
 
@@ -28,38 +31,6 @@ def folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "universe: synth_all\nfields: [ret_21d]\nasof: 2018-06-29T22:00:00Z\n"
     )
     return tmp_path
-
-
-@pytest.fixture
-def place(tmp_path: Path) -> Iterator[Place]:
-    """Made before the folder changes, because the settings may be a relative path."""
-    with a_place("s3", tmp_path) as found:
-        yield found
-
-
-@needs_server
-def test_every_command_says_the_same_on_s3(place: Place, folder: Path) -> None:
-    config = Path(__file__).parents[1] / (CONFIG or "")
-    there = f"--root {place} --config {config}"
-    here = "--root ./store"
-    ingest = INGEST.removesuffix(here)
-    assert pitstore(f"{ingest} {there}").stdout == pitstore(f"{ingest} {here}").stdout
-    built = pitstore(f"pitstore build {here}").stdout.strip()
-    for name, command in COMMANDS.items():
-        command = command.format(id=built)
-        on_s3, in_folder = pitstore(f"{command} {there}"), pitstore(f"{command} {here}")
-        assert (name, on_s3.exit_code) == (name, 0), on_s3.stderr
-        assert (name, on_s3.stdout) == (name, in_folder.stdout)
-        assert on_s3.stdout
-
-
-EVERY = {  # but `repro` and `serve`
-    **COMMANDS,
-    "ingest synthetic": "pitstore ingest synthetic",
-    "ingest boc": "pitstore ingest boc",
-    "ingest sec": "pitstore ingest sec",
-    "ingest tiingo": "pitstore ingest tiingo",
-}
 
 
 @pytest.mark.parametrize("name", EVERY)

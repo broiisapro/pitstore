@@ -344,10 +344,11 @@ def reproduce(
     ],
     question: Question,
     out: Annotated[Path, typer.Option(help="The folder for the result.")],
+    config: Config = None,
 ) -> None:
     """Answer a question from a file. The same snapshot always gives the same files."""
-    _open(root)
-    repro.save(repro.run(root, snapshot_id, Query.load(question)), out)
+    _open(root, config)
+    repro.save(repro.run(root, snapshot_id, Query.load(question), config=config), out)
 
 
 @app.command("serve")

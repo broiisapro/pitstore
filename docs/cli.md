@@ -121,7 +121,7 @@ uv run pitstore build --root s3://pitstore/store --config configs/s3.yaml
 docker compose down
 ```
 
-The same ingests give the same snapshot id as in a folder. `--config` names a file with the address of the S3 server. `repro` and `serve` don't have this option yet; they take the address from `AWS_ENDPOINT_URL`, as every other command does too. On AWS itself neither is needed. [Storage](storage.md#on-s3) explains the file, the keys and what is weaker than in a folder.
+The same ingests give the same snapshot id as in a folder. `--config` names a file with the address of the S3 server. `serve` doesn't have this option yet and takes the address from `AWS_ENDPOINT_URL`, which works for every other command too. On AWS itself neither is needed. [Storage](storage.md#on-s3) explains the file, the keys and what is weaker than in a folder.
 
 ## Examples
 
