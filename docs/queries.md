@@ -96,6 +96,36 @@ moments differs only where something was restated in between. A withdrawn value 
 ones whose ex-date is still to come. The newest known version of each counts. Prices are never
 changed here.
 
+## Lineage
+
+`lineage` says what an answer depended on: the snapshot, the features with the stored fields
+they may read, and the ingests with their settings and raw files.
+
+```python
+from pitstore.query.lineage import lineage
+from pitstore.repro import Query
+from pitstore.storage import open_storage
+
+found = lineage(open_storage("my-store"), None, Query.load("query.yaml"))
+print("\n".join(found.lines()))
+```
+
+It answers the question again and notes where the rows came from. An ingest is listed if it
+holds a row that decided something the calculation read:
+
+- The newest known version counts. A version that was corrected later doesn't, and neither does
+  a row that nobody knew yet.
+- A row that takes something back counts: a withdrawn value, a split that was called off, a
+  company that left the universe. Without it the answer would be different.
+- With a `lookback`, a newest value that's too old doesn't count.
+
+Without all the other ingests the answer would be the same, and the tests check exactly that on
+random rows. The opposite isn't promised: a feature may get a row and not need it, such as a
+split that's announced but still to come.
+
+Raw files are listed per ingest. If one ingest fetched reports of a hundred companies, all its
+files are there, also when the question was about one of them.
+
 ## How it works
 
 PyArrow reads only the entities, fields and days that were asked for. DuckDB drops what wasn't
