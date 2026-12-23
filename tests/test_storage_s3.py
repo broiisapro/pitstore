@@ -218,6 +218,8 @@ def test_an_interrupted_upload_has_no_name(place: Place, monkeypatch: pytest.Mon
     with pytest.raises(FileExistsError, match=r"x\.json"):
         files.write_new("ingests/x.json", b"other")
     assert files.read("ingests/x.json") == b"complete"
+    files.write_new("raw/x.json.gz", b"as it came")
+    assert files.read("raw/x.json.gz") == b"as it came"
 
 
 @needs_server
