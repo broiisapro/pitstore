@@ -44,7 +44,7 @@ from pitstore.layout import (
 from pitstore.manifest import FileEntry, Manifest, canonical_json
 from pitstore.model import SCHEMA, SOURCE_SCHEMA, Group, validate
 from pitstore.parquet import read_table, rows_digest, write_table
-from pitstore.storage.files import LocalFiles
+from pitstore.storage.files import Files
 
 RECORD_FORMAT = 1
 SHORTEST_PREFIX = 8
@@ -58,7 +58,7 @@ class DamagedStore(PitstoreError):
 class Store(Storage):
     """Rows in files that are never changed. `open_storage` makes one."""
 
-    def __init__(self, files: LocalFiles) -> None:
+    def __init__(self, files: Files) -> None:
         self._files = files
 
     def append(
@@ -213,7 +213,7 @@ class Store(Storage):
         except FileNotFoundError:
             return "missing"
         except OSError as error:
-            return f"can't be opened ({error.strerror})"
+            return f"can't be opened ({error.strerror or error})"
         if _sha256(content) == entry.sha256:
             return None
         try:
