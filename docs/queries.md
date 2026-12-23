@@ -158,10 +158,10 @@ bit. `PitStore(root, threads=1)` limits DuckDB if other work needs the cores.
 
 | Question | First, ms | Median, ms | Worst, ms | Target |
 |---|---|---|---|---|
-| 10 features of 500 entities at one moment | 352 | 256 | 490 | below 300: met |
-| 8 stored fields of 500 entities at one moment | 129 | 85 | 130 | none |
-| `close_adj` of one entity, 5031 days | 145 | 56 | 77 | below 100: met |
-| `close` of one entity, 5031 days | 32 | 23 | 37 | none |
+| 10 features of 500 entities at one moment | 311 | 165 | 186 | below 300: met |
+| 8 stored fields of 500 entities at one moment | 77 | 84 | 114 | none |
+| `close_adj` of one entity, 5031 days | 61 | 55 | 163 | below 100: met |
+| `close` of one entity, 5031 days | 24 | 23 | 26 | none |
 
 ```
 uv run pitstore ingest synthetic --root speed --seed 7 --entities 550 --years 20
@@ -170,13 +170,17 @@ uv run pitstore bench --root speed
 ```
 
 Measured on 22 December 2026 on an Apple M5 with 10 cores and 32 GB, macOS 27.3, Python 3.12.13.
-Other programs kept the machine busy the whole time (a load of about 50). Of two runs in a row
-this is the slower one; the other had medians of 220 and 44 ms for the two targets.
+The load was 8.4 before the run and 9.2 after it. Of the two runs with a load below 10 before and
+after, this is the slower one; the other had medians of 126 and 44 ms for the two targets. On a busy
+machine they can be missed: while other programs raised the load from 10 to 23, the medians were
+373 and 189 ms.
 
-The first time a question is asked, the files have to be opened, so it's listed apart. Median
-and worst are of the 20 runs after it, and the target is for the median. 5031 days are the
-trading days of 20 years. The store has 5.6 million rows in 23 MB. If the store has
-[stored features](features.md#stored-features) at the last session of 2019, `bench` reads those.
+The first time a question is asked, the files have to be opened, so it's listed apart. The first
+question about features also reads the code of pitstore, once per program, for the
+[key](features.md#stored-features) of stored values. Median and worst are of the 20 runs after the
+first, and the target is for the median. 5031 days are the trading days of 20 years. The store has
+5.6 million rows in 23 MB. If the store has [stored features](features.md#stored-features) at the
+last session of 2019, `bench` reads those.
 
 ### With 1,000 companies over 25 years
 

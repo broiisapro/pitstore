@@ -180,10 +180,10 @@ The server has no accounts and no encryption, so it only listens on `127.0.0.1`.
 
 | Question | First, ms | Median, ms | Worst, ms | Target |
 |---|---|---|---|---|
-| 10 features of 500 entities at one moment | 352 | 256 | 490 | below 300: met |
-| 8 stored fields of 500 entities at one moment | 129 | 85 | 130 | none |
-| `close_adj` of one entity, 5031 days | 145 | 56 | 77 | below 100: met |
-| `close` of one entity, 5031 days | 32 | 23 | 37 | none |
+| 10 features of 500 entities at one moment | 311 | 165 | 186 | below 300: met |
+| 8 stored fields of 500 entities at one moment | 77 | 84 | 114 | none |
+| `close_adj` of one entity, 5031 days | 61 | 55 | 163 | below 100: met |
+| `close` of one entity, 5031 days | 24 | 23 | 26 | none |
 
 ```bash
 uv run pitstore ingest synthetic --root speed --seed 7 --entities 550 --years 20
@@ -191,7 +191,7 @@ uv run pitstore build --root speed
 uv run pitstore bench --root speed
 ```
 
-Measured on 22 December 2026 on an Apple M5 with 10 cores and 32 GB, while other programs kept it busy. The store has 5.6 million rows. [How it was measured](docs/queries.md#speed).
+Measured on 22 December 2026 on an Apple M5 with 10 cores and 32 GB, at a load of 8 to 9. The store has 5.6 million rows. [How it was measured](docs/queries.md#speed).
 
 ### With stored features
 
