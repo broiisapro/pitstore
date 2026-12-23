@@ -9,7 +9,8 @@ on:
         description: A published release, such as v1.1.1
         required: true
 
-permissions: {}
+permissions:
+  contents: read
 
 jobs:
   # Runs nothing from the project. PyPI trusts this file and environment, so there is no key.
