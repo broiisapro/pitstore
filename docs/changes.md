@@ -2,7 +2,7 @@
 
 Snapshot ids haven't changed: the same data gives the same id in every version so far, and an old store can be used as it is.
 
-## Since 1.0.0
+## 1.1.0
 
 **New commands**
 
@@ -31,4 +31,4 @@ Version 1.0.0 already had all of these but `materialize` in Python.
 
 ## 1.0.0
 
-22 December 2026. The first release: data with two clocks, snapshots, queries as of a moment, ten features, the quality report and repeatable runs. [Release](https://github.com/broiisapro/pitstore/releases/tag/v1.0.0)
+The first release: data with two clocks, snapshots, queries as of a moment, ten features, the quality report and repeatable runs.

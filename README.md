@@ -264,7 +264,7 @@ CI runs the same four on every pull request, with the tests on Linux x64, Linux 
 
 `tests/core/test_readme.py` runs the commands on this page and compares what they print. `scripts/check_phase1.sh` clones the project into a temporary folder and runs everything the first release promises. `scripts/check_phase2.sh` does the same for S3, lineage, the web API and later builds, and needs Docker. `scripts/check_phase3.sh` does it for a large store and stored features, and needs about 6 GB of memory.
 
-[Changes](docs/changes.md) lists what is new since the last release.
+[Changes](docs/changes.md) lists what is new in each version.
 
 ## Licence
 
