@@ -5,7 +5,7 @@ import json
 import multiprocessing
 import os
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -15,16 +15,34 @@ import pyarrow.compute as pc
 import pytest
 
 from pitstore.errors import InvalidPath, InvalidRows, SnapshotNotFound, UnknownField
+from pitstore.layout import parse_data_path
 from pitstore.manifest import canonical_json
-from pitstore.model import SCHEMA, SORT_KEY, SOURCE_SCHEMA
+from pitstore.model import SCHEMA, SORT_KEY, SOURCE_SCHEMA, group_of
 from pitstore.parquet import read_table, rows_digest, write_table
-from pitstore.storage import DamagedStore, open_storage
+from pitstore.storage import DamagedStore, StoreLocked, open_storage
+from pitstore.storage import s3 as s3_module
 from pitstore.storage.files import LocalFiles
 from pitstore.synthetic import generate
 from tests import golden
+from tests.test_storage_s3 import (
+    BACKENDS,
+    CONFIG,
+    Place,
+    S3Path,
+    a_place,
+    at_every_name,
+    contents,
+    open_at,
+)
 
 RAW = {"prices.csv": b"a,b\n1,2\n", "daily/one.json": b"{}"}
 SETTINGS = {"seed": "7", "entities": "2"}
+
+
+@pytest.fixture(params=BACKENDS)
+def place(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Place]:
+    with a_place(request.param, tmp_path) as found:
+        yield found
 
 
 @pytest.fixture(scope="module")
@@ -37,56 +55,54 @@ def other() -> pa.Table:
     return generate(seed=8, entities=2, years=2)
 
 
-def tree(root: Path) -> dict[str, str]:
+def tree(root: Place) -> dict[str, str]:
     """Every file that belongs to the store, with its hash."""
-    return {
-        path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
-        for path in root.rglob("*")
-        if path.is_file() and path.name != ".lock"
-    }
+    return {name: hashlib.sha256(content).hexdigest() for name, content in contents(root).items()}
 
 
-def stored(root: Path) -> pa.Table:
-    tables = [read_table(path.read_bytes()) for path in sorted(root.glob("data/*/*/*/*.parquet"))]
+def stored(root: Place) -> pa.Table:
+    files = contents(root)
+    tables = [read_table(files[name]) for name in files if name.startswith("data/")]
     return pa.concat_tables(tables).sort_by([(name, "ascending") for name in SORT_KEY])
 
 
-def record(root: Path, ingest_id: str) -> dict[str, Any]:
+def record(root: Place, ingest_id: str) -> dict[str, Any]:
     found: dict[str, Any] = json.loads((root / f"ingests/{ingest_id}.json").read_bytes())
     return found
 
 
-def test_the_id_is_the_golden_one(tmp_path: Path) -> None:
+def test_the_id_is_the_golden_one(place: Place) -> None:
     table = golden.rows().select(SOURCE_SCHEMA.names)
-    first = open_storage(str(tmp_path)).append("synthetic", table)
+    first = open_at(place).append("synthetic", table)
     assert first == f"000001-synthetic-{golden.expected()['rows'][:8]}"
 
 
-def test_rows_come_back_with_their_id(tmp_path: Path, rows: pa.Table) -> None:
-    ingest_id = open_storage(str(tmp_path)).append("synthetic", rows)
-    back = stored(tmp_path)
+def test_rows_come_back_with_their_id(place: Place, rows: pa.Table) -> None:
+    ingest_id = open_at(place).append("synthetic", rows)
+    back = stored(place)
     assert back.schema == SCHEMA
     assert back["ingest_id"].unique().to_pylist() == [ingest_id]
     assert back.num_rows == rows.num_rows
     assert rows_digest(back) == rows_digest(rows)
 
 
-def test_files_are_split_by_group_and_year(tmp_path: Path, rows: pa.Table) -> None:
-    ingest_id = open_storage(str(tmp_path)).append("synthetic", rows)
-    for path in tmp_path.glob("data/*/*/*/*.parquet"):
-        content = path.read_bytes()
+def test_files_are_split_by_group_and_year(place: Place, rows: pa.Table) -> None:
+    ingest_id = open_at(place).append("synthetic", rows)
+    files = {name: held for name, held in contents(place).items() if name.startswith("data/")}
+    for name, content in files.items():
         table = read_table(content)
-        assert path.stem == ingest_id
-        assert {day.year for day in table["valid_from"].to_pylist()} == {int(path.parent.name)}
+        path = parse_data_path(name)
+        assert path.ingest_id == ingest_id
+        assert {day.year for day in table["valid_from"].to_pylist()} == {path.year}
+        assert {group_of(field) for field in table["field"].to_pylist()} == {path[:2]}
         assert content == write_table(table)
-    folders = {path.parent.as_posix() for path in tmp_path.glob("data/*/*/*")}
-    assert f"{tmp_path.as_posix()}/data/facts/price" in folders
-    assert f"{tmp_path.as_posix()}/data/universe/membership" in folders
+    groups = {parse_data_path(name)[:2] for name in files}
+    assert groups >= {("facts", "price"), ("universe", "membership")}
 
 
-def test_the_record_names_everything_and_nothing_else(tmp_path: Path, rows: pa.Table) -> None:
-    ingest_id = open_storage(str(tmp_path)).append("synthetic", rows, RAW, SETTINGS)
-    found = record(tmp_path, ingest_id)
+def test_the_record_names_everything_and_nothing_else(place: Place, rows: pa.Table) -> None:
+    ingest_id = open_at(place).append("synthetic", rows, RAW, SETTINGS)
+    found = record(place, ingest_id)
     files = found.pop("files")
     raw = found.pop("raw")
     assert found == {
@@ -99,70 +115,66 @@ def test_the_record_names_everything_and_nothing_else(tmp_path: Path, rows: pa.T
     }
     assert sum(entry["rows"] for entry in files) == rows.num_rows
     listed = {entry["path"]: entry["sha256"] for entry in files + raw}
-    on_disk = tree(tmp_path)
+    on_disk = tree(place)
     del on_disk[f"ingests/{ingest_id}.json"]
     assert listed == on_disk
-    assert (tmp_path / f"raw/{ingest_id}/daily/one.json").read_bytes() == b"{}"
-    content = (tmp_path / f"ingests/{ingest_id}.json").read_bytes()
+    assert (place / f"raw/{ingest_id}/daily/one.json").read_bytes() == b"{}"
+    content = (place / f"ingests/{ingest_id}.json").read_bytes()
     assert content == canonical_json(json.loads(content))
 
 
-def test_a_record_can_be_read(tmp_path: Path, rows: pa.Table) -> None:
-    storage = open_storage(str(tmp_path))
+def test_a_record_can_be_read(place: Place, rows: pa.Table) -> None:
+    storage = open_at(place)
     ingest_id = storage.append("synthetic", rows, RAW, SETTINGS)
-    assert storage.record(ingest_id) == record(tmp_path, ingest_id)
+    assert storage.record(ingest_id) == record(place, ingest_id)
     with pytest.raises(SnapshotNotFound, match="000009-synthetic-00000000"):
         storage.record("000009-synthetic-00000000")
     with pytest.raises(InvalidPath):
         storage.record("../LATEST")
-    (tmp_path / f"ingests/{ingest_id}.json").write_bytes(b"{}")
+    (place / f"ingests/{ingest_id}.json").write_bytes(b"{}")
     with pytest.raises(DamagedStore, match=ingest_id):
         storage.record(ingest_id)
 
 
-def test_folder_and_order_do_not_matter(tmp_path: Path, rows: pa.Table) -> None:
+def test_folder_and_order_do_not_matter(place: Place, rows: pa.Table) -> None:
     backwards = rows.take(pa.array(range(rows.num_rows - 1, -1, -1)))
     pieces = pa.concat_tables([backwards.slice(0, 11), backwards.slice(11)])
-    here, there = tmp_path / "here", tmp_path / "some where" / "else"
-    open_storage(str(here)).append("synthetic", rows, RAW, {"a": "1", "b": "2"})
-    open_storage(str(there)).append(
-        "synthetic", pieces, dict(reversed(RAW.items())), {"b": "2", "a": "1"}
-    )
+    here, there = place / "here", place / "some where" / "else"
+    open_at(here).append("synthetic", rows, RAW, {"a": "1", "b": "2"})
+    open_at(there).append("synthetic", pieces, dict(reversed(RAW.items())), {"b": "2", "a": "1"})
     assert tree(here) == tree(there)
 
 
-def test_nothing_that_exists_ever_changes(tmp_path: Path, rows: pa.Table, other: pa.Table) -> None:
-    storage = open_storage(str(tmp_path))
+def test_nothing_that_exists_ever_changes(place: Place, rows: pa.Table, other: pa.Table) -> None:
+    storage = open_at(place)
     first = storage.append("synthetic", rows, RAW)
-    before = tree(tmp_path)
+    before = tree(place)
     second = storage.append("synthetic", other, RAW)
-    after = tree(tmp_path)
+    after = tree(place)
     assert (first[:7], second[:7]) == ("000001-", "000002-")
     assert {path: after[path] for path in before} == before
     assert all(second in path for path in after.keys() - before.keys())
     assert storage.ingests() == [first, second]
 
 
-def test_the_same_rows_again_change_nothing(
-    tmp_path: Path, rows: pa.Table, other: pa.Table
-) -> None:
-    storage = open_storage(str(tmp_path))
+def test_the_same_rows_again_change_nothing(place: Place, rows: pa.Table, other: pa.Table) -> None:
+    storage = open_at(place)
     first = storage.append("synthetic", rows, RAW)
     second = storage.append("synthetic", other)
-    before = tree(tmp_path)
+    before = tree(place)
     shuffled = rows.take(pa.array(range(rows.num_rows - 1, -1, -1)))
     assert storage.append("synthetic", shuffled, {"new.csv": b""}, SETTINGS) == first
-    assert open_storage(str(tmp_path)).append("synthetic", other) == second
-    assert tree(tmp_path) == before
+    assert open_at(place).append("synthetic", other) == second
+    assert tree(place) == before
 
 
 def test_a_short_digest_in_common_is_not_the_same_rows(
-    tmp_path: Path, rows: pa.Table, other: pa.Table, monkeypatch: pytest.MonkeyPatch
+    place: Place, rows: pa.Table, other: pa.Table, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
         "pitstore.storage.store.rows_digest", lambda table: "ab" * 4 + rows_digest(table)[8:]
     )
-    storage = open_storage(str(tmp_path))
+    storage = open_at(place)
     ids = [storage.append("synthetic", table) for table in (rows, other, rows)]
     assert ids == ["000001-synthetic-abababab", "000002-synthetic-abababab", ids[0]]
 
@@ -173,34 +185,33 @@ class Crash(BaseException):
 
 def crash_at(monkeypatch: pytest.MonkeyPatch, step: int, *, after: bool) -> None:
     """Stop at the `step`-th file, just before or just after it gets its name."""
-    link: Callable[..., None] = os.link
     seen = 0
 
-    def stopping(*args: Any, **options: Any) -> None:
+    def stopping(give_name: Callable[[], None]) -> None:
         nonlocal seen
         seen += 1
         if seen == step and not after:
             raise Crash
-        link(*args, **options)
+        give_name()
         if seen == step:
             raise Crash
 
-    monkeypatch.setattr(os, "link", stopping)
+    at_every_name(monkeypatch, stopping)
 
 
 @pytest.mark.parametrize("after", [False, True])
 def test_a_crash_leaves_nothing_visible_and_can_be_repeated(
-    tmp_path: Path, rows: pa.Table, other: pa.Table, after: bool
+    place: Place, rows: pa.Table, other: pa.Table, after: bool
 ) -> None:
-    clean = tmp_path / "clean"
+    clean = place / "clean"
     for table in (other, rows):
-        open_storage(str(clean)).append("synthetic", table, RAW)
+        open_at(clean).append("synthetic", table, RAW)
     wanted = tree(clean)
     files = sum("000002-" in path for path in wanted)
     assert files > 5
     for step in range(1, files + 1):
-        root = tmp_path / f"crash-{step}"
-        storage = open_storage(str(root))
+        root = place / f"crash-{step}"
+        storage = open_at(root)
         first = storage.append("synthetic", other, RAW)
         before = tree(root)
         with pytest.MonkeyPatch.context() as patch:
@@ -213,23 +224,21 @@ def test_a_crash_leaves_nothing_visible_and_can_be_repeated(
         found = tree(root)
         assert {path: found[path] for path in before} == before
         storage.append("synthetic", rows, RAW)
-        found = tree(root)
-        found.pop(".new", None)
-        assert found == wanted
+        assert tree(root) == wanted
 
 
 def test_leftovers_of_a_crash_do_not_mix_with_the_next_try(
-    tmp_path: Path, rows: pa.Table, monkeypatch: pytest.MonkeyPatch
+    place: Place, rows: pa.Table, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    storage = open_storage(str(tmp_path / "crashed"))
+    storage = open_at(place / "crashed")
     with monkeypatch.context() as patch:
         crash_at(patch, 3, after=True)
         with pytest.raises(Crash):
             storage.append("synthetic", rows, {".a": b"old", "a": b"old"})
     raw = {".a": b"new", "a/b": b"new"}
     storage.append("synthetic", rows, raw)
-    open_storage(str(tmp_path / "clean")).append("synthetic", rows, raw)
-    assert tree(tmp_path / "crashed") == tree(tmp_path / "clean")
+    open_at(place / "clean").append("synthetic", rows, raw)
+    assert tree(place / "crashed") == tree(place / "clean")
 
 
 def test_an_existing_file_is_never_opened_for_writing(tmp_path: Path) -> None:
@@ -247,44 +256,53 @@ def test_an_existing_file_is_never_opened_for_writing(tmp_path: Path) -> None:
 
 def _append(root: str, seed: int, start: Any, stop_early: bool = False) -> None:
     table = generate(seed=seed, entities=2, years=2)
+    storage = open_storage(root, CONFIG if root.startswith("s3://") else None)
     if stop_early:
         with pytest.MonkeyPatch.context() as patch:
-            patch.setattr(os, "link", lambda *_: os._exit(3))
-            open_storage(root).append("synthetic", table)
+            at_every_name(patch, lambda _: os._exit(3))
+            storage.append("synthetic", table)
     start.wait()
-    open_storage(root).append("synthetic", table)
+    storage.append("synthetic", table)
 
 
-def test_several_processes_at_once(tmp_path: Path) -> None:
+def test_several_processes_at_once(place: Place) -> None:
     spawn = multiprocessing.get_context("spawn")
     seeds = [1, 2, 3, 1, 2, 3]
     start = spawn.Barrier(len(seeds))
-    workers = [spawn.Process(target=_append, args=(str(tmp_path), seed, start)) for seed in seeds]
+    workers = [spawn.Process(target=_append, args=(str(place), seed, start)) for seed in seeds]
     for worker in workers:
         worker.start()
     for worker in workers:
         worker.join(120)
     assert [worker.exitcode for worker in workers] == [0] * len(seeds)
-    ids = open_storage(str(tmp_path)).ingests()
+    ids = open_at(place).ingests()
     assert [ingest_id[:7] for ingest_id in ids] == ["000001-", "000002-", "000003-"]
     digests = {rows_digest(generate(seed=seed, entities=2, years=2)) for seed in (1, 2, 3)}
-    assert {record(tmp_path, ingest_id)["rows_sha256"] for ingest_id in ids} == digests
+    assert {record(place, ingest_id)["rows_sha256"] for ingest_id in ids} == digests
 
 
-def test_a_dead_process_does_not_keep_others_out(tmp_path: Path, rows: pa.Table) -> None:
+def test_a_process_that_dies_leaves_nothing_visible(
+    place: Place, rows: pa.Table, monkeypatch: pytest.MonkeyPatch
+) -> None:
     spawn = multiprocessing.get_context("spawn")
-    worker = spawn.Process(target=_append, args=(str(tmp_path), 7, None, True))
+    worker = spawn.Process(target=_append, args=(str(place), 7, None, True))
     worker.start()
     worker.join(120)
     assert worker.exitcode == 3
-    storage = open_storage(str(tmp_path))
+    storage = open_at(place)
     assert storage.ingests() == []
+    if isinstance(place, S3Path):  # the one thing a folder does better: its lock goes too
+        monkeypatch.setattr(s3_module, "PATIENCE", 0.2)
+        with pytest.raises(StoreLocked):
+            open_at(place).append("synthetic", rows)
+        (left,) = (place / ".lock").below()
+        (place / ".lock" / left).unlink()
     assert storage.append("synthetic", rows)[:7] == "000001-"
 
 
-def test_refused_rows_leave_no_trace(tmp_path: Path, rows: pa.Table) -> None:
-    root = tmp_path / "store"
-    storage = open_storage(str(root))
+def test_refused_rows_leave_no_trace(place: Place, rows: pa.Table) -> None:
+    root = place / "store"
+    storage = open_at(root)
     unknown = rows.slice(0, 1).set_column(1, "field", pa.array(["clsoe"]))
     twice = pa.concat_tables([rows, rows.slice(0, 1)])
     with_id = rows.append_column("ingest_id", pa.nulls(rows.num_rows, pa.string()))
@@ -305,19 +323,19 @@ def test_refused_rows_leave_no_trace(tmp_path: Path, rows: pa.Table) -> None:
     "names", [["../x"], ["/x"], ["a//b"], ["a.csv", "A.csv"], ["\u00e9", "e\u0301"], ["a", "a/b"]]
 )
 def test_raw_names_that_cannot_be_files_side_by_side(
-    tmp_path: Path, rows: pa.Table, names: list[str]
+    place: Place, rows: pa.Table, names: list[str]
 ) -> None:
-    root = tmp_path / "store"
+    root = place / "store"
     with pytest.raises(InvalidPath):
-        open_storage(str(root)).append("synthetic", rows, dict.fromkeys(names, b""))
+        open_at(root).append("synthetic", rows, dict.fromkeys(names, b""))
     assert not root.exists()
 
 
 def test_settings_and_raw_files_are_checked_before_anything_is_written(
-    tmp_path: Path, rows: pa.Table
+    place: Place, rows: pa.Table
 ) -> None:
-    root = tmp_path / "store"
-    storage = open_storage(str(root))
+    root = place / "store"
+    storage = open_at(root)
     settings: list[Any] = [{"seed": 7}, {7: "seed"}, {"path": None}, {"name": "\ud800"}]
     for wrong in settings:
         with pytest.raises((TypeError, ValueError), match="setting"):
@@ -330,22 +348,22 @@ def test_settings_and_raw_files_are_checked_before_anything_is_written(
 
 
 @pytest.mark.parametrize("year", [999, 1])
-def test_years_that_have_no_folder_are_refused(tmp_path: Path, rows: pa.Table, year: int) -> None:
-    root = tmp_path / "store"
+def test_years_that_have_no_folder_are_refused(place: Place, rows: pa.Table, year: int) -> None:
+    root = place / "store"
     row = rows.filter(pc.equal(rows["field"], "shares_outstanding")).slice(0, 1)
     old = pa.array([date(year, 12, 31)], pa.date32())
     old_row = row.set_column(row.column_names.index("valid_from"), "valid_from", old)
     with pytest.raises(InvalidRows, match=f"valid_from.*{year}"):
-        open_storage(str(root)).append("synthetic", pa.concat_tables([rows, old_row]), RAW)
+        open_at(root).append("synthetic", pa.concat_tables([rows, old_row]), RAW)
     assert not root.exists()
 
 
-def test_unrelated_files_are_not_ingests(tmp_path: Path, rows: pa.Table, other: pa.Table) -> None:
-    storage = open_storage(str(tmp_path))
+def test_unrelated_files_are_not_ingests(place: Place, rows: pa.Table, other: pa.Table) -> None:
+    storage = open_at(place)
     first = storage.append("synthetic", rows)
     names = ["notes.json", ".DS_Store", f"._{first}.json", f"{first} copy.json", f"{first}.txt"]
     for name in [*names, f"old/{first}.json", "999999-synthetic-0a1b2c3d.json.bak"]:
-        path = tmp_path / "ingests" / name
+        path = place / "ingests" / name
         path.parent.mkdir(exist_ok=True)
         path.write_bytes(b"")
     assert storage.ingests() == [first]
@@ -372,8 +390,8 @@ def test_the_example_on_the_page(
 
 
 def test_a_url_is_not_taken_for_a_folder() -> None:
-    with pytest.raises(ValueError, match="s3://bucket"):
-        open_storage("s3://bucket/prefix")
+    with pytest.raises(ValueError, match="ftp://host"):
+        open_storage("ftp://host/prefix")
 
 
 def test_a_relative_root_stays_where_it_was(

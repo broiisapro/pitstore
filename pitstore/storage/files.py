@@ -6,13 +6,28 @@ Paths are relative and use forward slashes, as in `pitstore.layout`.
 import fcntl
 import os
 from collections.abc import Iterator
-from contextlib import contextmanager, suppress
+from contextlib import AbstractContextManager, contextmanager, suppress
 from pathlib import Path
+from typing import Protocol
 
 import pyarrow.fs as pafs
 
 _LOCK = ".lock"
 _UNFINISHED = ".new"
+
+
+class Files(Protocol):
+    """What a store needs from the place it's kept in. `LocalFiles` says what each does."""
+
+    @property
+    def filesystem(self) -> pafs.FileSystem: ...
+    def lock(self) -> AbstractContextManager[None]: ...
+    def read(self, path: str) -> bytes: ...
+    def exists(self, path: str) -> bool: ...
+    def write_new(self, path: str, content: bytes) -> None: ...
+    def replace(self, path: str, content: bytes) -> None: ...
+    def list(self, folder: str) -> list[str]: ...
+    def remove(self, path: str) -> None: ...
 
 
 class LocalFiles:

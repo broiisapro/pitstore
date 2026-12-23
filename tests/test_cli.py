@@ -173,7 +173,7 @@ def test_show_of_a_damaged_manifest(snapshot: str) -> None:
     [
         ("pitstore build --root ./nowhere", "no rows"),
         ("pitstore build", "--root"),
-        ("pitstore build --root s3://bucket/store", "only local folders"),
+        ("pitstore build --root ftp://host/store", "local folder"),
         ("pitstore biuld --root ./nowhere", "biuld"),
         ("pitstore ingest synthetic --entities 0 --root ./nowhere", "entities must be from 1"),
         ("pitstore ingest synthetic --years 1 --root ./nowhere", "years must be from 2"),

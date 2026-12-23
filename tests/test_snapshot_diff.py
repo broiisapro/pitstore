@@ -1,5 +1,6 @@
 """What one snapshot has that another doesn't."""
 
+from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -9,7 +10,8 @@ import pytest
 
 from pitstore.errors import SnapshotNotFound
 from pitstore.model import SOURCE_SCHEMA
-from pitstore.storage import FieldDiff, SnapshotDiff, Store, diff, open_storage
+from pitstore.storage import FieldDiff, SnapshotDiff, Store, diff
+from tests.test_storage_s3 import BACKENDS, a_place, open_at
 
 PRICE = "facts", "price"
 REPORTS = "facts", "fundamental"
@@ -50,9 +52,10 @@ REPORTED = income(100.0, datetime(2018, 2, 1, 22, tzinfo=UTC))
 RESTATED = income(90.0, datetime(2018, 8, 1, 22, tzinfo=UTC))
 
 
-@pytest.fixture
-def storage(tmp_path: Path) -> Store:
-    return open_storage(str(tmp_path))
+@pytest.fixture(params=BACKENDS)
+def storage(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Store]:
+    with a_place(request.param, tmp_path) as place:
+        yield open_at(place)
 
 
 def add(storage: Store, *rows: dict[str, Any]) -> str:
