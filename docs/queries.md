@@ -174,3 +174,38 @@ this is the slower one; the other had medians of 220 and 44 ms for the two targe
 The first time a question is asked, the files have to be opened, so it's listed apart. Median
 and worst are of the 20 runs after it, and the target is for the median. 5031 days are the
 trading days of 20 years. The store has 5.6 million rows in 23 MB.
+
+### With 1,000 companies over 25 years
+
+| Question | Calculated, ms | Worst | Stored, ms | Worst |
+|---|---|---|---|---|
+| 10 features of 950 entities at one moment | 390 | 541 | 29 | 38 |
+| `ret_252d_skip21` of 950 entities at one moment | 242 | 436 | 10 | 18 |
+| 3 features of 950 entities at each of 12 month ends | 3454 | 4232 | 120 | 139 |
+| `close_adj` of one entity, 6294 days | 53 | 94 | not stored | |
+
+```
+uv run python -m pitstore.bench --scale
+```
+
+This makes a store of synthetic data in a temporary folder, asks the questions and deletes the
+store, also if something fails. 50 of the 1,000 companies are delisted before the last day, which
+leaves 950. The three features of the third question are `ret_252d_skip21`, `vol_63d` and
+`book_to_market`, all through 2019: what a study needs to rank companies once a month.
+
+"Stored" means that the values were [stored before](features.md#stored-features), so they only
+have to be read. The test stops if a stored answer isn't equal to the calculated one. Storing 43
+features, 10 at the last moment and 3 at each of the 11 other month ends, took 9.4 seconds once.
+Series are always calculated.
+
+| | Measured | Limit |
+|---|---|---|
+| Rows | 12.7 million, 6.2 million of them closes | none |
+| Size of the store, with 0.5 MB of stored features | 53 MB | 2 GB: met |
+| Most memory used by the whole run | 5.93 GB | 8 GB: met |
+| Making the rows, and writing them | 1.6 s and 6.8 s | none |
+
+The same machine and day as above, with other programs keeping it busy (a load of about 40).
+Times are the median and worst of the 10 runs after the first. Of two runs this is the slower
+one; in the other the medians of the first three questions were 266, 148 and 1338 ms calculated,
+and 16, 7 and 68 ms stored. It used 6.05 GB.
