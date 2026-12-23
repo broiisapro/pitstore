@@ -175,12 +175,12 @@ after, this is the slower one; the other had medians of 126 and 44 ms for the tw
 machine they can be missed: while other programs raised the load from 10 to 23, the medians were
 373 and 189 ms.
 
-The first time a question is asked, the files have to be opened, so it's listed apart. The first
-question about features also reads the code of pitstore, once per program, for the
-[key](features.md#stored-features) of stored values. Median and worst are of the 20 runs after the
+The first time a question is asked, the files have to be opened, so it's listed apart. If the
+store has [stored features](features.md#stored-features), the first question about features also
+reads the code of pitstore, once per program, for their key. When this table was measured, it did
+that on every store. Median and worst are of the 20 runs after the
 first, and the target is for the median. 5031 days are the trading days of 20 years. The store has
-5.6 million rows in 23 MB. If the store has [stored features](features.md#stored-features) at the
-last session of 2019, `bench` reads those.
+5.6 million rows in 23 MB. If features are stored at the last session of 2019, `bench` reads those.
 
 ### With 1,000 companies over 25 years
 
