@@ -1,6 +1,6 @@
 # Storage
 
-A store is a folder of Parquet files that are written once and never changed. The [architecture page](architecture.md) shows the folders and the row format.
+A store is a set of Parquet files that are written once and never changed, in a local folder or on [S3](#on-s3). The [architecture page](architecture.md) shows the folders and the row format.
 
 ```python
 from pitstore.storage import open_storage
@@ -17,7 +17,7 @@ prices = storage.dataset(snapshot, "facts", "price")  # a PyArrow dataset
 
 Here `ingest_id` is `000001-synthetic-43064df8` and `snapshot` starts with `17e65ece495d`, on every machine.
 
-It works on Linux and macOS, on a file system with hard links. Stores on S3 are planned.
+It works on Linux and macOS. A local folder has to be on a file system with hard links.
 
 ## Appending
 
@@ -49,9 +49,30 @@ A later ingest only adds files, so it doesn't change an older snapshot or what i
 
 `verify` reads every file and names each one that's missing, that changed, or that is damaged and can't be read any more. It doesn't check `raw/`, which isn't part of a snapshot; the records hold those hashes.
 
-`build` checks as well. It raises `DamagedStore` if a file isn't what its record says, or if anything in the newest snapshot has changed or gone, because a new id would hide that. Put the file back to go on.
+### What a build reads
+
+`build` starts from the newest snapshot and reads only the files that came after it, so its time depends on what's new and not on the size of the store. The id is the same as if it had read everything.
+
+It raises `DamagedStore` if a new file isn't what its record says, or if any file of the newest snapshot is missing, because a new id would hide that. Put the file back to go on.
+
+A file that was changed after the newest snapshot isn't noticed by a normal build. The new snapshot keeps the hash that the file should have, so `verify` still names it. `build(full=True)` reads every file and refuses such a store.
 
 `dataset` only opens files and doesn't hash them. Run `verify` first if the files may have been touched.
+
+## Comparing two snapshots
+
+`diff(storage, a, b)` says what `b` has that `a` doesn't, and the other way round:
+
+```python
+from pitstore.storage import diff
+
+storage.append("synthetic", generate(seed=8, entities=20, years=5))
+print("\n".join(diff(storage, snapshot, storage.build()).lines()))
+```
+
+The result has the files that were added and removed, and for each field the number of rows added and removed and how many of the added ones are corrections. A correction is a row for an entity, field and `valid_from` that `a` has already, with another value or another `valid_to` than the newest version there. The same value sent again isn't one.
+
+Files are taken as the manifests list them. `verify` is what checks them.
 
 ## What happens in a crash
 
@@ -67,3 +88,46 @@ This is about a process that dies or is killed, which the tests cover at every s
 If other rows are added after a crash instead, the files it left stay in `data/` and `raw/` and are ignored.
 
 **A power failure isn't covered.** Each file's content is flushed to the disk, but the folders aren't, and it hasn't been tested. A record could survive while a file it names is lost. `build` and `verify` would then name the missing file.
+
+## On S3
+
+`open_storage("s3://bucket/prefix")` opens a store on S3 or on a server that speaks its language. Everything above works the same, and the same ingests give the same files and the same snapshot id as in a folder. The bucket has to exist.
+
+Keys come from `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, or from wherever else AWS tools look. For a server other than AWS, name its address in a settings file, or in `AWS_ENDPOINT_URL`:
+
+```yaml
+endpoint: http://127.0.0.1:8333
+region: us-east-1
+```
+
+That's `configs/s3.yaml`, which fits the local test server in `compose.yaml`:
+
+```bash
+docker compose up -d --wait s3
+export AWS_ACCESS_KEY_ID=local-test-only AWS_SECRET_ACCESS_KEY=local-test-only
+uv run python -c '
+from pitstore.storage import open_storage
+from pitstore.synthetic import generate
+
+storage = open_storage("s3://pitstore/store", "configs/s3.yaml")
+storage.append("synthetic", generate(seed=7, entities=20, years=5), settings={"seed": "7"})
+print(storage.build())
+'
+docker compose down
+```
+
+### What is weaker than in a folder
+
+- **Never overwriting is a check, not a guarantee of the server.** PyArrow's S3 client can't write "only if nothing is there". So the store looks first and then writes, while it holds a lock. Something that writes to the bucket without this lock, such as another tool, could slip in between.
+- **The lock can outlive its process.** It's an object below `.lock/`. If a process is killed, the object stays, and the next writer gives up after two minutes with `StoreLocked`, which names the object to delete. Make sure that nobody is writing first. Reading needs no lock.
+- **It relies on lists being up to date.** A new object has to be in every list that's asked for afterwards. S3 promises that; check it for other servers.
+
+An upload that's interrupted never shows up under its real name. Files are sent as `.new` and then copied by the server.
+
+### Running the tests on it
+
+With the server running and the keys set as above, the storage tests run in a folder and on the server. Without `PITSTORE_TEST_S3` they skip the server.
+
+```bash
+PITSTORE_TEST_S3=configs/s3.yaml uv run pytest -q tests/test_storage*.py tests/test_snapshot*.py
+```
