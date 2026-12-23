@@ -24,6 +24,9 @@ from pitstore.store import PitStore
 DIGITS = 10
 """Significant digits in a saved result. Processors can differ in the last bits of a sum."""
 
+_NOT_OURS = {".DS_Store"}
+"""Finder puts it into every folder it shows. It's left alone."""
+
 
 class UnknownFormat(PitstoreError, ValueError):
     """A file name that doesn't say Parquet or CSV."""
@@ -34,7 +37,7 @@ class InvalidQuery(PitstoreError, ValueError):
 
 
 class FolderInUse(PitstoreError, ValueError):
-    """A folder for results that holds something else as well."""
+    """A place for results that holds something else."""
 
 
 @dataclass(frozen=True)
@@ -106,11 +109,13 @@ def run(root: str, snapshot: str, query: Query) -> dict[str, bytes]:
 
 def save(files: Mapping[str, bytes], folder: Path) -> None:
     """Write files to a folder of their own, over an earlier run's if there was one."""
-    others = (
-        sorted({path.name for path in folder.iterdir()} - set(files)) if folder.is_dir() else []
-    )
-    if others:
-        raise FolderInUse(f"{folder} holds other files, such as {others[0]}; name a new folder")
+    for place in (folder, *folder.parents):
+        if place.exists() and not place.is_dir():
+            raise FolderInUse(f"{place} is a file, and results need a folder; name another one")
+    if folder.is_dir():
+        others = {path.name for path in folder.iterdir()} - set(files) - _NOT_OURS
+        if others:
+            raise FolderInUse(f"{folder} holds other files, such as {min(others)}; name a new one")
     folder.mkdir(parents=True, exist_ok=True)
     for name, content in files.items():
         (folder / name).write_bytes(content)
