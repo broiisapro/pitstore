@@ -33,11 +33,11 @@ failures=0
 # Run one command line and report it. Its output is only shown when it fails. The status is
 # that of the command, for steps that mustn't run without it.
 check() {
-    if bash -c "$1" >"$work/log" 2>&1; then
+    if bash -c "$1" >"$work/log" 2>"$work/errors"; then
         echo "PASS  $1"
     else
         echo "FAIL  $1"
-        tail -n 5 "$work/log" | sed 's/^/        /'
+        cat "$work/log" "$work/errors" | tail -n 5 | sed 's/^/        /'
         failures=$((failures + 1))
         return 1
     fi
@@ -49,7 +49,7 @@ clone_and_sync() {
     check "uv sync --frozen"
 }
 
-# The id that the `build` just checked has printed. If it failed there is none, and what
+# The id that the `build` just checked has printed, without its warnings. If it failed there is none, and what
 # needs the id fails too.
 snapshot_id() {
     head -n 1 "$work/log" | grep -E '^[0-9a-f]{64}$' || echo no-snapshot

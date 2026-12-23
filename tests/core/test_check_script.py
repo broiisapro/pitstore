@@ -17,6 +17,7 @@ mkdir -p "$last" && touch "$last/.env.example"
 # A local store has one more snapshot after its second ingest. The one on S3 is built once.
 UV = f"""#!/bin/sh
 echo "$*" >> "$CALLS"
+echo "a warning that is no part of the answer" >&2
 case "$*" in *"$BROKEN"*) echo "No such command" >&2; exit 2;; esac
 case "$*" in
   *"pitstore build"*s3://*) echo "$ON_S3";;
