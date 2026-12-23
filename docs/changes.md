@@ -22,7 +22,7 @@ Version 1.0.0 already had all of these but `materialize` in Python.
 
 - Computed values can be [stored](features.md#stored-features). `PitStore.features`, `query` and the web API use them by themselves, and the answers are the same. `repro` always calculates.
 - A feature can be [made from other features](features.md#features-that-use-features).
-- Each feature has a [hash of its code](features.md#code-hash), so a stored value is never used after the code changed.
+- Each feature has a [hash of its code](features.md#code-hash), so a stored value is never used after the code changed. The same goes for the code that reads the store, and for another version of pitstore or its libraries: the value is calculated once more.
 
 **Checks**
 

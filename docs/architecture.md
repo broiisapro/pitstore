@@ -108,7 +108,7 @@ Never replacing a file is weaker there. A folder refuses a name that's taken. Py
 
 ## Stored features
 
-A feature can be worked out once for every entity and kept in `derived/`. That's safe only if an old value can never pass for a new one, so nothing is ever marked as out of date. Instead, the name of the file is a hash of everything the value depends on: the snapshot, the moment, the code of the feature and of all it uses, the versions of the libraries, and the kind of machine. If one of them changes, the name is another one and the value is calculated again.
+A feature can be worked out once for every entity and kept in `derived/`. That's safe only if an old value can never pass for a new one, so nothing is ever marked as out of date. Instead, the name of the file is a hash of everything the value depends on: the snapshot, the moment, the code of the feature and of all it uses, the code that reads the store, the versions of the libraries, and the kind of machine. If one of them changes, the name is another one and the value is calculated again.
 
 `derived/` isn't part of a snapshot, because everything in it can be worked out again. `repro` never reads it. [Features](features.md#stored-features) has the details and the limits.
 
