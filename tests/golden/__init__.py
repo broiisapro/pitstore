@@ -8,6 +8,7 @@ version is written into each file. `rows` only changes with the way rows are has
     uv run python -m tests.golden
 
 `tests/test_snapshot.py` has the id of a small snapshot of its own. Renew it as well.
+The README shows snapshot ids too, and `tests/core/test_readme.py` fails until they're right.
 """
 
 import hashlib

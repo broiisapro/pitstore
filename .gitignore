@@ -19,7 +19,10 @@ build/
 
 # Local data stores and results
 /store/
+/speed/
 /out/
+/run1/
+/run2/
 *.duckdb
 *.duckdb.wal
 

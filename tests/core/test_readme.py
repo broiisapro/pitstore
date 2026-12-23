@@ -1,0 +1,42 @@
+"""Every output in the README is what the command above it really prints."""
+
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).parents[2]
+README = (ROOT / "README.md").read_text()
+BLOCK = r"((?:(?!```).)*)```"
+SHOWN = re.compile(rf"```(bash|python)\n{BLOCK}\n+```text\n{BLOCK}", re.DOTALL)
+
+
+def test_every_output_comes_from_the_command_above_it(tmp_path: Path) -> None:
+    (tmp_path / "examples").symlink_to(ROOT / "examples")
+    programs = f"{Path(sys.executable).parent}{os.pathsep}{os.environ['PATH']}"
+    shown = SHOWN.findall(README)
+    assert len(shown) == README.count("```text\n") >= 4
+    for language, source, output in shown:
+        code = source.replace("uv run ", "")
+        done = subprocess.run(
+            ["bash", "-ec", code] if language == "bash" else [sys.executable, "-c", code],
+            cwd=tmp_path,
+            env=os.environ | {"PATH": programs},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert done.returncode == 0, (source, done.stderr)
+        assert done.stdout.strip("\n") == output.strip("\n"), source
+
+
+def test_speeds_are_the_measured_ones() -> None:
+    measured = (ROOT / "docs" / "queries.md").read_text().split("## Speed\n", 1)[1]
+    speeds = README.split("## Speed\n", 1)[1].split("\n## ", 1)[0]
+    rows = [line for line in speeds.splitlines() if line.startswith("|")]
+    assert len(rows) >= 4
+    for row in rows:
+        assert row in measured
+    (block,) = re.findall(r"```bash\n(.*?)```", speeds, re.DOTALL)
+    assert block in measured
