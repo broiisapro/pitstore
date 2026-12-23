@@ -100,7 +100,7 @@ shape: (2, 3)
 └───────────┴────────────┴────────────┘
 ```
 
-The last two tables are the same two days. SYN000009 split three for one the next day. Whoever asks later gets the old prices divided by 3; whoever asked that evening couldn't. [Queries](docs/queries.md) and [features](docs/features.md) have the rest, and the [command line](docs/cli.md) asks the same questions from a terminal. Programs in other languages can ask over HTTP, through a [web API](docs/service.md) for your own machine.
+The last two tables are the same two days. SYN000009 split three for one the next day. Whoever asks later gets the old prices divided by 3; whoever asked that evening couldn't. [Queries](docs/queries.md) and [features](docs/features.md) have the rest, and the [command line](docs/cli.md) asks the same questions from a terminal.
 
 ## Runs you can repeat
 
@@ -121,7 +121,60 @@ diff -r run1 run2 && echo "run1 and run2 are identical"
 run1 and run2 are identical
 ```
 
-`examples/momentum_study.py` is a whole study done this way.
+The second build only read the new files. `examples/momentum_study.py` is a whole study done this way.
+
+## Where an answer came from
+
+`lineage` lists the features an answer used, the stored fields those may read, and every ingest that had a say in it. For real sources it also lists the raw files with their SHA-256; made-up data has none.
+
+```bash
+uv run pitstore lineage --root ./store --snapshot 42404bc3 --query examples/momentum_query.yaml
+```
+
+```text
+snapshot 42404bc3f87ebee66bed9082d0449935dbea214c1538f7ae3c20f3006ed49d1b
+
+features and what they read:
+  mkt_cap: close, shares_outstanding, split
+  ret_252d_skip21: close, dividend, split
+  vol_63d: close, dividend, split
+
+stored fields:
+  none
+
+ingests and their raw files:
+  000001-synthetic-082855ac (entities=200, seed=7, years=15)
+```
+
+`uv run pitstore snapshot diff --root ./store 42404bc3 2bbfebbd` compares two snapshots: which files were added, and for each field how many rows are new and how many of them are corrections.
+
+## On S3
+
+A store can be in a bucket instead of a folder. The same data gives the same snapshot id. To try it on your machine you need Docker:
+
+```bash
+docker compose up -d --wait s3
+export AWS_ACCESS_KEY_ID=local-test-only AWS_SECRET_ACCESS_KEY=local-test-only
+uv run pitstore ingest synthetic --seed 7 --entities 200 --years 15 --root s3://pitstore/store --config configs/s3.yaml
+uv run pitstore build --root s3://pitstore/store --config configs/s3.yaml
+docker compose down
+```
+
+This prints `42404bc3…` again. `docker compose down` deletes the local server and everything in it. [Storage](docs/storage.md#on-s3) says how to use another server, and what is weaker there than in a folder.
+
+## Over HTTP
+
+Programs in other languages can ask a server on the same machine. The answers are Arrow streams, and Python has a client for them:
+
+```bash
+uv run pitstore serve --root ./store
+```
+
+```bash
+uv run python examples/client_demo.py   # in a second terminal
+```
+
+The server has no accounts and no encryption, so it only listens on `127.0.0.1`. [The web API](docs/service.md) has the requests and their limits.
 
 ## Speed
 
@@ -149,7 +202,7 @@ flowchart LR
     append[Append new files] --> build[Build a snapshot]
     build --> view[As-of view: one snapshot, one moment]
     view --> features[Features]
-    features --> results[Results, sorted and rounded]
+    features --> results[Python, files or HTTP]
 ```
 
 Rows are only ever added. A correction is a new row with a later `known_at`, and the old one stays, because it's what people believed until then. Prices are stored as they were traded and adjusted when they're read. [Architecture](docs/architecture.md) explains the two clocks, the rule for ties and why it's built this way. [Storage](docs/storage.md) covers the files, [ingestion](docs/ingestion.md) the sources and [synthetic data](docs/synthetic.md) the made-up market with its traps.
@@ -159,6 +212,7 @@ Rows are only ever added. A correction is a new row with a later `known_at`, and
 - **When something became known is often a rule and not a fact.** Old prices downloaded today get the time at which they would have been published. If the provider corrected one since, the correction looks as if it had always been there.
 - **The list of real companies has survivorship bias.** It holds companies that are large in December 2026, so it can't show whether a strategy would have worked. Only the synthetic universe has companies that leave.
 - **The Tiingo source hasn't been run against the live service yet,** only against invented answers. The SEC source has for three companies, and the Bank of Canada source for its whole series, both on 22 December 2026 at commit `2dc9800`.
+- **S3 has only been tested on a local server,** SeaweedFS, and not on Amazon's.
 - **Splits and dividends from Tiingo are known from the ex-date on,** because it gives no announcement dates.
 - **Daily data in US and Canadian dollars only,** and every session is New York's.
 - **Made-up data proves nothing about markets.** It's there to test the rules.
@@ -184,9 +238,9 @@ uv run mypy pitstore
 uv run pytest -q
 ```
 
-CI runs the same four on every pull request, with the tests on Linux x64, Linux ARM and macOS ARM.
+CI runs the same four on every pull request, with the tests on Linux x64, Linux ARM and macOS ARM, and the storage tests on an S3 server as well.
 
-`tests/core/test_readme.py` runs the commands on this page and compares what they print. `scripts/check_phase1.sh` clones the project into a temporary folder and runs everything the first release promises.
+`tests/core/test_readme.py` runs the commands on this page and compares what they print. `scripts/check_phase1.sh` clones the project into a temporary folder and runs everything the first release promises. `scripts/check_phase2.sh` does the same for S3, lineage, the web API and later builds, and needs Docker.
 
 ## Licence
 
