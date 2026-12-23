@@ -9,15 +9,10 @@ import httpx
 import polars as pl
 import pyarrow as pa
 
-from pitstore.errors import PitstoreError
 from pitstore.interfaces import as_names
-from pitstore.service.protocol import REFUSALS, SNAPSHOT_HEADER
+from pitstore.service.protocol import REFUSALS, SNAPSHOT_HEADER, ServiceError
 
 _END_OF_STREAM = b"\xff\xff\xff\xff\x00\x00\x00\x00"
-
-
-class ServiceError(PitstoreError, OSError):
-    """The server can't be reached, or didn't manage to answer."""
 
 
 class PitClient:

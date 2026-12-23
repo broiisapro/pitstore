@@ -1,11 +1,14 @@
 """One set of questions, asked of a `PitStore` and of a `PitClient` with a running server."""
 
 import re
+import signal
+import socket
 import subprocess
 import sys
 import threading
 import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
@@ -19,7 +22,7 @@ from pitstore.calendars import CalendarError
 from pitstore.errors import NaiveTime, NotAList, SnapshotNotFound, UnknownField
 from pitstore.features import NoHistory
 from pitstore.service import PitClient, serve
-from pitstore.service.client import ServiceError
+from pitstore.service.protocol import ServiceError
 from pitstore.service.server import create_app, make_server
 from pitstore.storage import open_storage
 from pitstore.store import PitStore
@@ -31,12 +34,17 @@ Pit = PitStore | PitClient
 
 
 @pytest.fixture(scope="module")
-def store(tmp_path_factory: pytest.TempPathFactory) -> PitStore:
+def root(tmp_path_factory: pytest.TempPathFactory) -> Path:
     folder = tmp_path_factory.mktemp("store")
     storage = open_storage(str(folder))
     storage.append("synthetic", generate(7, 20, 3))
     storage.build()
-    return PitStore(folder)
+    return folder
+
+
+@pytest.fixture(scope="module")
+def store(root: Path) -> PitStore:
+    return PitStore(root)
 
 
 @pytest.fixture(scope="module")
@@ -174,6 +182,22 @@ def test_it_says_which_snapshot_answered(url: str, store: PitStore) -> None:
         assert client.snapshot_id == store.resolve()
 
 
+def test_many_questions_at_once(url: str, store: PitStore) -> None:
+    entities = [f"SYN{number:06}" for number in range(1, 21)]
+    expected = {
+        entity: store.history(entity, "close_adj", "2017-01-03", "2018-06-29", ASOF)
+        for entity in entities
+    }
+
+    def ask(entity: str) -> pl.DataFrame:
+        with PitClient(url) as client:
+            return client.history(entity, "close_adj", "2017-01-03", "2018-06-29", ASOF)
+
+    with ThreadPoolExecutor(8) as pool:
+        for entity, answer in zip(entities * 3, pool.map(ask, entities * 3), strict=True):
+            assert_frame_equal(answer, expected[entity])
+
+
 def test_a_server_that_is_not_there() -> None:
     with PitClient("http://127.0.0.1:1") as client, pytest.raises(ServiceError, match=":1:"):
         client.history("A", "close", "2018-06-01", "2018-06-29", ASOF)
@@ -228,6 +252,48 @@ def test_serve_needs_a_snapshot(tmp_path: Path) -> None:
         serve(tmp_path, port=0)
 
 
+def test_a_port_that_is_taken(url: str, root: Path) -> None:
+    port = int(url.rpartition(":")[2])
+    with pytest.raises(ServiceError, match=f"{port}.*in use"):
+        serve(root, port=port)
+
+
+def test_a_port_that_does_not_exist(root: Path) -> None:
+    with pytest.raises(ValueError, match="70000"):
+        serve(root, port=70_000)
+
+
+@pytest.mark.parametrize("stop", [signal.SIGINT, signal.SIGTERM])
+def test_it_stops_quietly(root: Path, stop: signal.Signals) -> None:
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        port = free.getsockname()[1]
+    script = (
+        "import sys; from pitstore.service import serve; serve(sys.argv[1], port=int(sys.argv[2]))"
+    )
+    process = subprocess.Popen(
+        [sys.executable, "-c", script, str(root), str(port)],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+    )  # fmt: skip
+    try:
+        deadline = time.monotonic() + 30
+        with PitClient(f"http://127.0.0.1:{port}") as client:
+            while True:
+                try:
+                    client.history("SYN000004", "close", "2018-06-01", "2018-06-29", ASOF)
+                    break
+                except ServiceError:
+                    assert process.poll() is None
+                    assert time.monotonic() < deadline
+                    time.sleep(0.05)
+        process.send_signal(stop)
+        output, _ = process.communicate(timeout=10)
+    finally:
+        process.kill()
+    assert output == ""
+    assert process.returncode in {0, -stop}
+
+
 def test_without_the_extra_the_client_works_and_serve_says_what_is_missing() -> None:
     script = """
 import sys
@@ -240,7 +306,7 @@ except MissingPackages as error:
     print(error)
 """
     done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True)
-    assert "extra serve" in done.stdout, done.stderr
+    assert "uv sync --extra serve" in done.stdout, done.stderr
 
 
 def test_the_demo_prints_a_table(url: str, store: PitStore) -> None:

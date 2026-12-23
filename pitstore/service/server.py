@@ -4,7 +4,9 @@ The store is chosen when the server starts and nothing in a request can name ano
 listens on this machine only, because there are no accounts and no encryption.
 """
 
+import socket
 from collections.abc import Callable, Iterable, Iterator
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import date, datetime
 from io import BytesIO
@@ -24,7 +26,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pitstore.errors import NaiveTime
 from pitstore.interfaces import as_names
 from pitstore.policies import new_york_day, to_utc
-from pitstore.service.protocol import ARROW_STREAM, REFUSALS, SNAPSHOT_HEADER
+from pitstore.service.protocol import ARROW_STREAM, REFUSALS, SNAPSHOT_HEADER, ServiceError
 from pitstore.store import PitStore
 
 HOST = "127.0.0.1"
@@ -137,7 +139,24 @@ def make_server(pit: PitStore, port: int) -> uvicorn.Server:
 def run(root: str | Path, port: int) -> None:
     pit = PitStore(root)
     pit.resolve()  # without a snapshot there is nothing to answer from
-    make_server(pit, port).run()
+    server = make_server(pit, port)
+    # uvicorn would end the whole program if the port is taken.
+    with _listen(port) as listening, suppress(KeyboardInterrupt):
+        server.run(sockets=[listening])
+
+
+def _listen(port: int) -> socket.socket:
+    if not 0 <= port <= 65_535:
+        raise ValueError(f"{port} is not a port; they go from 0 to 65535")
+    listening = socket.socket()
+    try:
+        listening.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        listening.bind((HOST, port))
+        listening.listen()
+    except OSError as error:
+        listening.close()
+        raise ServiceError(f"can't listen on {HOST}:{port}: {error.strerror}") from error
+    return listening
 
 
 def answer_features(pit: PitStore, question: FeaturesQuestion, limits: Limits) -> Answer:

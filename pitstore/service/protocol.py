@@ -5,6 +5,7 @@ from pitstore.errors import (
     AmbiguousSnapshot,
     NaiveTime,
     NotAList,
+    PitstoreError,
     SnapshotNotFound,
     UnknownField,
 )
@@ -12,6 +13,11 @@ from pitstore.features import NoHistory
 
 ARROW_STREAM = "application/vnd.apache.arrow.stream"
 SNAPSHOT_HEADER = "X-Pitstore-Snapshot"
+
+
+class ServiceError(PitstoreError, OSError):
+    """The server can't start, can't be reached, or didn't manage to answer."""
+
 
 REFUSALS: dict[str, type[Exception]] = {
     kind.__name__: kind
